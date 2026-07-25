@@ -72,7 +72,7 @@ export default function WorkspaceUploadModal({ onStlLoaded }) {
           Upload an STL to get started
         </h2>
         <p className="workspace-modal__lede">
-          Drop a file here or choose one from your computer.
+          Drag and drop an STL file here, or choose a file.
         </p>
         <input
           ref={inputRef}
@@ -90,9 +90,6 @@ export default function WorkspaceUploadModal({ onStlLoaded }) {
         >
           {loading ? 'Loading…' : 'Choose STL'}
         </button>
-        <p className="workspace-modal__hint">
-          You can also use Upload STL in the left panel.
-        </p>
       </div>
     </div>
   )

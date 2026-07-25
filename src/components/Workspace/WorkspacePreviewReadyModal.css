@@ -1,7 +1,7 @@
 @import './WorkspaceModal.css';
 
 .workspace-preview-ready__stats {
-  margin: 0 0 16px;
+  margin: 0 0 10px;
   padding: 10px 12px;
   border-radius: 6px;
   background: var(--color-bg-elevated);
@@ -31,4 +31,55 @@
   font-size: 11px;
   color: var(--color-text);
   font-variant-numeric: tabular-nums;
+}
+
+.workspace-preview-ready__key {
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+  text-align: left;
+  font-size: 10px;
+  color: var(--color-text-dim);
+}
+
+.workspace-preview-ready__key li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.workspace-preview-ready__key li + li {
+  margin-top: 4px;
+}
+
+.workspace-preview-ready__swatch {
+  flex-shrink: 0;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.workspace-preview-ready__swatch--model {
+  background: #6b9bd1;
+}
+
+.workspace-preview-ready__swatch--clearance {
+  background: #e8a838;
+}
+
+.workspace-preview-ready__note {
+  margin: 0 0 6px;
+  font-size: 10px;
+  line-height: 1.45;
+  color: var(--color-text-dim);
+  text-align: left;
+}
+
+.workspace-preview-ready__note--emphasis {
+  margin-bottom: 14px;
+}
+
+.workspace-preview-ready .workspace-modal__primary {
+  margin-top: 4px;
 }

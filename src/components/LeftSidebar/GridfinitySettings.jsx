@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import {
   GRID_CELL_MAX,
   GRID_CELL_MIN,
@@ -12,6 +12,40 @@ function clampMm(value, min = 1) {
     return min
   }
   return parsed
+}
+
+const CLEARANCE_HELP_TEXT =
+  'Extra space around the object. The preview is approximate; precise clearance will be generated during final export.'
+
+function ClearanceLabelWithHelp({ disabled }) {
+  const helpId = useId()
+  const [helpOpen, setHelpOpen] = useState(false)
+
+  return (
+    <span className="gridfinity-settings__label-with-help">
+      <span className="gridfinity-settings__label">Clearance</span>
+      <span className="gridfinity-settings__info-wrap">
+        <button
+          type="button"
+          className="gridfinity-settings__info-btn"
+          disabled={disabled}
+          aria-label="About clearance preview"
+          aria-expanded={helpOpen}
+          aria-describedby={helpOpen ? helpId : undefined}
+          title={CLEARANCE_HELP_TEXT}
+          onClick={() => setHelpOpen((open) => !open)}
+          onBlur={() => setHelpOpen(false)}
+        >
+          i
+        </button>
+        {helpOpen ? (
+          <span className="gridfinity-settings__info-tip" id={helpId} role="tooltip">
+            {CLEARANCE_HELP_TEXT}
+          </span>
+        ) : null}
+      </span>
+    </span>
+  )
 }
 
 function GridCellInput({ label, committedValue, disabled, onCommit }) {
@@ -196,7 +230,7 @@ export default function GridfinitySettings({
 
       <div className="gridfinity-settings__control">
         <div className="gridfinity-settings__control-header">
-          <span className="gridfinity-settings__label">Clearance</span>
+          <ClearanceLabelWithHelp disabled={disabled} />
           <span className="gridfinity-settings__value">
             {settings.previewClearanceMm} mm
           </span>

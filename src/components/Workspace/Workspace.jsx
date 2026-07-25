@@ -1,6 +1,7 @@
 import Scene3D from './Scene3D.jsx'
 import WorkspaceUploadModal from './WorkspaceUploadModal.jsx'
 import WorkspacePreviewReadyModal from './WorkspacePreviewReadyModal.jsx'
+import WorkspacePreviewLegend from './WorkspacePreviewLegend.jsx'
 import './Workspace.css'
 
 export default function Workspace({
@@ -14,7 +15,15 @@ export default function Workspace({
   showPreviewReadyModal,
   onCreatePreview,
   onDismissPreviewReady,
+  modelTransformSelected,
+  onSelectModelTransform,
+  onDeselectModelTransform,
 }) {
+  const showClearanceLegend =
+    modelView != null &&
+    binPreview?.visible === true &&
+    (binPreview.previewClearanceMm ?? 0) > 0
+
   return (
     <main className="workspace" aria-label="3D workspace">
       <div className="workspace__viewport">
@@ -25,7 +34,11 @@ export default function Workspace({
           cameraFitKey={cameraFitKey}
           onHorizontalOffsetChange={onHorizontalOffsetChange}
           onPreviewObjectRecessChange={onPreviewObjectRecessChange}
+          modelTransformSelected={modelTransformSelected}
+          onSelectModelTransform={onSelectModelTransform}
+          onDeselectModelTransform={onDeselectModelTransform}
         />
+        {showClearanceLegend ? <WorkspacePreviewLegend /> : null}
         {!modelView ? (
           <WorkspaceUploadModal onStlLoaded={onStlLoaded} />
         ) : null}

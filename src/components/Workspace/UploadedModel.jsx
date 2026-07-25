@@ -30,6 +30,8 @@ export default function UploadedModel({
   previewClearanceMm = 0,
   onHorizontalOffsetChange,
   onPreviewObjectRecessChange,
+  transformSelected = false,
+  onSelectTransform,
 }) {
   const placementGroupRef = useRef(null)
   const basePlacementRef = useRef(new THREE.Vector3())
@@ -262,6 +264,14 @@ export default function UploadedModel({
     }
   }, [orbitControls, transformTarget, binPreview?.objectRecessMm])
 
+  const handleModelPointerDown = useCallback(
+    (event) => {
+      event.stopPropagation()
+      onSelectTransform?.()
+    },
+    [onSelectTransform],
+  )
+
   const showVerticalAxis = Boolean(binPreview?.visible)
 
   return (
@@ -272,7 +282,11 @@ export default function UploadedModel({
           position={contentGroupPivot}
           quaternion={rotation}
         >
-          <mesh geometry={geometry} material={material} />
+          <mesh
+            geometry={geometry}
+            material={material}
+            onPointerDown={handleModelPointerDown}
+          />
           {binPreview?.visible ? (
             <PreviewClearanceOutline
               geometry={geometry}
@@ -281,7 +295,7 @@ export default function UploadedModel({
           ) : null}
         </group>
       </group>
-      {transformTarget ? (
+      {transformSelected && transformTarget ? (
         <TransformControls
           ref={transformControlsRef}
           key={`transform-${modelId}`}

@@ -9,15 +9,6 @@ import GridfinityBinPreview, {
 
 const WORKSPACE_BG = '#18191c'
 
-function TestObject() {
-  return (
-    <mesh position={[0, 0.5, 0]}>
-      <boxGeometry args={[1, 1, 1]} />
-      <meshStandardMaterial color="#3b82f6" metalness={0.15} roughness={0.45} />
-    </mesh>
-  )
-}
-
 export default function Scene3D({
   modelView,
   positionOffset,
@@ -25,6 +16,9 @@ export default function Scene3D({
   cameraFitKey = 0,
   onHorizontalOffsetChange,
   onPreviewObjectRecessChange,
+  modelTransformSelected,
+  onSelectModelTransform,
+  onDeselectModelTransform,
 }) {
   return (
     <Canvas
@@ -32,6 +26,11 @@ export default function Scene3D({
       camera={{ position: [4, 3.5, 4], fov: 45, near: 0.1, far: 200 }}
       gl={{ antialias: true }}
       dpr={[1, 2]}
+      onPointerMissed={() => {
+        if (modelView) {
+          onDeselectModelTransform?.()
+        }
+      }}
     >
       <color attach="background" args={[WORKSPACE_BG]} />
       <ambientLight intensity={0.35} />
@@ -67,6 +66,8 @@ export default function Scene3D({
             previewClearanceMm={binPreview?.previewClearanceMm ?? 0}
             onHorizontalOffsetChange={onHorizontalOffsetChange}
             onPreviewObjectRecessChange={onPreviewObjectRecessChange}
+            transformSelected={modelTransformSelected}
+            onSelectTransform={onSelectModelTransform}
           />
           <FitCameraToModel
             key={`camera-${modelView.modelId}`}
@@ -78,9 +79,7 @@ export default function Scene3D({
             binPreview={binPreview}
           />
         </>
-      ) : (
-        <TestObject />
-      )}
+      ) : null}
       <OrbitControls
         makeDefault
         enableDamping
@@ -88,7 +87,8 @@ export default function Scene3D({
         enablePan={false}
         minDistance={2}
         maxDistance={35}
-        maxPolarAngle={Math.PI / 2 - 0.05}
+        minPolarAngle={0}
+        maxPolarAngle={Math.PI}
       />
     </Canvas>
   )

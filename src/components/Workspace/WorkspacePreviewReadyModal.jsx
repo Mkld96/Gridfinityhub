@@ -1,5 +1,26 @@
 import './WorkspacePreviewReadyModal.css'
 
+function PreviewColorKey() {
+  return (
+    <ul className="workspace-preview-ready__key" aria-label="Preview colors">
+      <li>
+        <span
+          className="workspace-preview-ready__swatch workspace-preview-ready__swatch--model"
+          aria-hidden
+        />
+        <span>Blue: Uploaded STL</span>
+      </li>
+      <li>
+        <span
+          className="workspace-preview-ready__swatch workspace-preview-ready__swatch--clearance"
+          aria-hidden
+        />
+        <span>Yellow: Clearance preview</span>
+      </li>
+    </ul>
+  )
+}
+
 export default function WorkspacePreviewReadyModal({
   dimensionsMm,
   gridfinityRecommendation,
@@ -22,12 +43,9 @@ export default function WorkspacePreviewReadyModal({
         <h2 className="workspace-modal__title" id="workspace-preview-ready-title">
           Model ready
         </h2>
-        <p className="workspace-modal__lede">
-          Review the fit, then open the bin preview when you are ready.
-        </p>
         <dl className="workspace-preview-ready__stats">
           <div className="workspace-preview-ready__stat">
-            <dt>Size</dt>
+            <dt>Model dimensions</dt>
             <dd>
               {dimensionsMm
                 ? `${dimensionsMm.x} × ${dimensionsMm.y} × ${dimensionsMm.z} mm`
@@ -35,10 +53,18 @@ export default function WorkspacePreviewReadyModal({
             </dd>
           </div>
           <div className="workspace-preview-ready__stat">
-            <dt>Recommended grid</dt>
+            <dt>Recommended Gridfinity size</dt>
             <dd>{gridLabel}</dd>
           </div>
         </dl>
+        <PreviewColorKey />
+        <p className="workspace-preview-ready__note">
+          Clearance adds extra space around the object so it can fit and be
+          removed after printing.
+        </p>
+        <p className="workspace-preview-ready__note workspace-preview-ready__note--emphasis">
+          The yellow shape is a visual preview only and is not a second model.
+        </p>
         <button
           type="button"
           className="workspace-modal__primary"

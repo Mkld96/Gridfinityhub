@@ -38,6 +38,7 @@ function App() {
   const [cameraFitRevision, setCameraFitRevision] = useState(0)
   /** When set, matches modelView.modelId and shows the post-upload preview-ready modal. */
   const [previewReadyForModelId, setPreviewReadyForModelId] = useState(null)
+  const [modelTransformSelected, setModelTransformSelected] = useState(false)
   const loadedModelIdRef = useRef(null)
   const ownedModelResourcesRef = useRef(null)
 
@@ -53,8 +54,23 @@ function App() {
     setPositionOffset(ZERO_OFFSET)
     setBinPreviewActive(false)
     setPreviewReadyForModelId(modelId)
+    setModelTransformSelected(true)
     setCameraFitRevision((key) => key + 1)
   }, [])
+
+  const handleSelectModelTransform = useCallback(() => {
+    setModelTransformSelected(true)
+  }, [])
+
+  const handleDeselectModelTransform = useCallback(() => {
+    setModelTransformSelected(false)
+  }, [])
+
+  useEffect(() => {
+    if (!modelView) {
+      setModelTransformSelected(false)
+    }
+  }, [modelView])
 
   useEffect(() => {
     const previous = ownedModelResourcesRef.current
@@ -312,7 +328,9 @@ function App() {
   const showPreviewReadyModal =
     modelView !== null &&
     previewReadyForModelId !== null &&
-    previewReadyForModelId === modelView.modelId
+    previewReadyForModelId === modelView.modelId &&
+    modelView.dimensionsMm != null &&
+    modelView.gridfinityRecommendation != null
 
   const cameraFitKey =
     (modelView?.modelId ?? 'none') +
@@ -349,6 +367,9 @@ function App() {
           showPreviewReadyModal={showPreviewReadyModal}
           onCreatePreview={handleCreatePreviewFromModal}
           onDismissPreviewReady={handleDismissPreviewReadyModal}
+          modelTransformSelected={modelTransformSelected}
+          onSelectModelTransform={handleSelectModelTransform}
+          onDeselectModelTransform={handleDeselectModelTransform}
         />
         <RightSidebar
           hasModel={modelView !== null}
