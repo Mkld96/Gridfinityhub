@@ -1,0 +1,38 @@
+.gridfinity-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.gridfinity-settings__field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.gridfinity-settings__label {
+  font-size: 11px;
+  color: var(--color-text-muted);
+  font-weight: 500;
+}
+
+.gridfinity-settings__input {
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--color-border);
+  background: var(--color-bg-elevated);
+  color: var(--color-text);
+  font-size: 12px;
+  font-family: var(--font-mono, ui-monospace, Consolas, monospace);
+}
+
+.gridfinity-settings__input:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.gridfinity-settings__input:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 1px;
+}
