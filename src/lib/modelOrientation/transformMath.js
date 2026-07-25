@@ -22,7 +22,11 @@ export function getAxisAlignedDimensions(geometry, quaternion) {
   _scratchGeometry.applyQuaternion(quaternion)
   _scratchGeometry.computeBoundingBox()
   _scratchGeometry.boundingBox.getSize(_size)
-  return { x: _size.x, y: _size.y, z: _size.z }
+  return {
+    x: _size.x,
+    y: _size.y,
+    z: _size.z,
+  }
 }
 
 /**

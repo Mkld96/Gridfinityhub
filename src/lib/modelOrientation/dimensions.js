@@ -1,11 +1,16 @@
 import { getAxisAlignedDimensions } from '../modelOrientation/transformMath.js'
+import { sanitizeDimensionMm } from '../gridfinity/gridfinitySettingsState.js'
 
 export function formatDimensionMm(value) {
-  return (Math.round(value * 100) / 100).toFixed(2)
+  const safe = sanitizeDimensionMm(value)
+  return (Math.round(safe * 100) / 100).toFixed(2)
 }
 
 export function computeModelDimensions(geometry, rotation) {
-  const { x, y, z } = getAxisAlignedDimensions(geometry, rotation)
+  const raw = getAxisAlignedDimensions(geometry, rotation)
+  const x = sanitizeDimensionMm(raw.x)
+  const y = sanitizeDimensionMm(raw.y)
+  const z = sanitizeDimensionMm(raw.z)
 
   return {
     numeric: { x, y, z },

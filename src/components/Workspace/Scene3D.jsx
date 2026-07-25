@@ -3,7 +3,9 @@ import { OrbitControls } from '@react-three/drei'
 import SlicerGrid from './SlicerGrid.jsx'
 import UploadedModel from './UploadedModel.jsx'
 import FitCameraToModel from './FitCameraToModel.jsx'
-import GridfinityBinPreview from './GridfinityBinPreview.jsx'
+import GridfinityBinPreview, {
+  buildGridfinityPreviewKey,
+} from './GridfinityBinPreview.jsx'
 
 const WORKSPACE_BG = '#18191c'
 const DEFAULT_TARGET = [0, 0.5, 0]
@@ -34,9 +36,18 @@ export default function Scene3D({ modelView, positionOffset, binPreview, cameraF
         <>
           {binPreview?.visible ? (
             <GridfinityBinPreview
+              key={buildGridfinityPreviewKey(
+                binPreview.gridX,
+                binPreview.gridY,
+                binPreview.wallHeightMm,
+              )}
               gridX={binPreview.gridX}
               gridY={binPreview.gridY}
-              heightMm={binPreview.heightMm}
+              widthMm={binPreview.widthMm}
+              depthMm={binPreview.depthMm}
+              baseHeightMm={binPreview.baseHeightMm}
+              wallHeightMm={binPreview.wallHeightMm}
+              lipHeightMm={binPreview.lipHeightMm}
             />
           ) : null}
           <UploadedModel

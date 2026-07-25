@@ -11,6 +11,11 @@ export function computeCenteredPlacementInBin(
   quaternion,
   binWidthMm,
   binDepthMm,
+  {
+    baseHeightMm = 0,
+    wallHeightMm = 0,
+    objectRecessMm = 0,
+  } = {},
 ) {
   _scratchGeometry.copy(geometry)
   _scratchGeometry.applyQuaternion(quaternion)
@@ -23,9 +28,18 @@ export function computeCenteredPlacementInBin(
   const binCenterX = 0
   const binCenterZ = 0
 
+  const binTopY = baseHeightMm + wallHeightMm
+  const binFloorY = baseHeightMm
+  let positionY = binTopY - box.min.y - objectRecessMm
+  const objectBottomY = positionY + box.min.y
+
+  if (objectBottomY < binFloorY) {
+    positionY = binFloorY - box.min.y
+  }
+
   return new THREE.Vector3(
     binCenterX - modelCenter.x,
-    -box.min.y,
+    positionY,
     binCenterZ - modelCenter.z,
   )
 }

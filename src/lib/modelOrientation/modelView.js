@@ -17,6 +17,7 @@ function buildModelMetrics(geometry, autoOrientation, userRotation) {
 
   return {
     dimensionsMm: formatted,
+    dimensionsNumeric: numeric,
     gridfinityRecommendation: recommendGridfinitySize(numeric),
   }
 }
@@ -33,6 +34,7 @@ export function createModelViewState(geometry) {
     autoOrientation,
     userRotation,
     dimensionsMm: metrics.dimensionsMm,
+    dimensionsNumeric: metrics.dimensionsNumeric,
     gridfinityRecommendation: metrics.gridfinityRecommendation,
     viewRevision: 0,
   }
@@ -50,6 +52,7 @@ export function resetModelRotation(modelViewState) {
     ...modelViewState,
     userRotation,
     dimensionsMm: metrics.dimensionsMm,
+    dimensionsNumeric: metrics.dimensionsNumeric,
     gridfinityRecommendation: metrics.gridfinityRecommendation,
     viewRevision: modelViewState.viewRevision + 1,
   }

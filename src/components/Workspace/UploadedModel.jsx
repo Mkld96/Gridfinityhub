@@ -1,4 +1,5 @@
 import { useMemo } from 'react'
+import PreviewClearanceOutline from './PreviewClearanceOutline.jsx'
 import { getCombinedRotation } from '../../lib/modelOrientation/modelView.js'
 import { resolveModelPlacement } from '../../lib/modelOrientation/resolveModelPlacement.js'
 
@@ -32,6 +33,12 @@ export default function UploadedModel({
           roughness={0.55}
         />
       </mesh>
+      {binPreview?.visible ? (
+        <PreviewClearanceOutline
+          geometry={geometry}
+          clearanceMm={binPreview.previewClearanceMm}
+        />
+      ) : null}
     </group>
   )
 }

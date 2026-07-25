@@ -11,6 +11,9 @@ export default function LeftSidebar({
   onCenterObject,
   gridfinitySettings,
   onGridfinitySettingsChange,
+  onResetPreviewWallHeight,
+  onResetPreviewObjectRecess,
+  onResetPreviewClearance,
 }) {
   return (
     <aside className="sidebar sidebar--left" aria-label="Tools">
@@ -39,6 +42,9 @@ export default function LeftSidebar({
             disabled={!hasModel}
             settings={gridfinitySettings}
             onChange={onGridfinitySettingsChange}
+            onResetPreviewWallHeight={onResetPreviewWallHeight}
+            onResetPreviewObjectRecess={onResetPreviewObjectRecess}
+            onResetPreviewClearance={onResetPreviewClearance}
           />
         </section>
       </div>

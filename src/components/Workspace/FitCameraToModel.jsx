@@ -6,7 +6,6 @@ import {
   getCombinedRotation,
 } from '../../lib/modelOrientation/modelView.js'
 import { resolveModelPlacement } from '../../lib/modelOrientation/resolveModelPlacement.js'
-import { GRIDFINITY_UNIT_MM } from '../../lib/gridfinity/recommendGridSize.js'
 
 const DEFAULT_VIEW_DIRECTION = new THREE.Vector3(1, 0.75, 1).normalize()
 const FIT_MARGIN = 1.35
@@ -20,11 +19,9 @@ function getModelWorldBox(geometry, rotation, positionOffset, binPreview) {
   return computeWorldBoundingBox(geometry, rotation, position)
 }
 
-function getBinWorldBox(gridX, gridY, heightMm) {
-  const width = gridX * GRIDFINITY_UNIT_MM
-  const depth = gridY * GRIDFINITY_UNIT_MM
-  _binBox.min.set(-width / 2, 0, -depth / 2)
-  _binBox.max.set(width / 2, heightMm, depth / 2)
+function getBinWorldBox(widthMm, depthMm, heightMm) {
+  _binBox.min.set(-widthMm / 2, 0, -depthMm / 2)
+  _binBox.max.set(widthMm / 2, heightMm, depthMm / 2)
   return _binBox.clone()
 }
 
@@ -55,8 +52,8 @@ export default function FitCameraToModel({
 
     if (binPreview?.visible) {
       const binBox = getBinWorldBox(
-        binPreview.gridX,
-        binPreview.gridY,
+        binPreview.widthMm,
+        binPreview.depthMm,
         binPreview.heightMm,
       )
       box = box.union(binBox)
@@ -68,8 +65,11 @@ export default function FitCameraToModel({
     box.getSize(size)
 
     const radius = Math.max(size.x, size.y, size.z) * 0.5
+    const safeRadius =
+      Number.isFinite(radius) && radius > 0 ? radius : 1
     const verticalFov = (camera.fov * Math.PI) / 180
-    const distance = (radius / Math.sin(verticalFov / 2)) * FIT_MARGIN
+    const distance =
+      (safeRadius / Math.sin(verticalFov / 2)) * FIT_MARGIN
 
     controls.target.copy(center)
     camera.position
@@ -80,7 +80,7 @@ export default function FitCameraToModel({
     camera.far = Math.max(200, distance * 25)
     camera.updateProjectionMatrix()
 
-    controls.minDistance = Math.max(0.5, radius * 0.2)
+    controls.minDistance = Math.max(0.5, safeRadius * 0.2)
     controls.maxDistance = Math.max(35, distance * 4)
     controls.update()
     invalidate()
@@ -90,7 +90,10 @@ export default function FitCameraToModel({
     userRotation,
     positionOffset,
     fitKey,
-    binPreview,
+    binPreview?.visible,
+    binPreview?.widthMm,
+    binPreview?.depthMm,
+    binPreview?.heightMm,
     controls,
     camera,
     invalidate,
