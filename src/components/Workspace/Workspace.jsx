@@ -1,7 +1,20 @@
 import Scene3D from './Scene3D.jsx'
+import WorkspaceUploadModal from './WorkspaceUploadModal.jsx'
+import WorkspacePreviewReadyModal from './WorkspacePreviewReadyModal.jsx'
 import './Workspace.css'
 
-export default function Workspace({ modelView, positionOffset, binPreview, cameraFitKey }) {
+export default function Workspace({
+  modelView,
+  positionOffset,
+  binPreview,
+  cameraFitKey,
+  onHorizontalOffsetChange,
+  onPreviewObjectRecessChange,
+  onStlLoaded,
+  showPreviewReadyModal,
+  onCreatePreview,
+  onDismissPreviewReady,
+}) {
   return (
     <main className="workspace" aria-label="3D workspace">
       <div className="workspace__viewport">
@@ -10,7 +23,20 @@ export default function Workspace({ modelView, positionOffset, binPreview, camer
           positionOffset={positionOffset}
           binPreview={binPreview}
           cameraFitKey={cameraFitKey}
+          onHorizontalOffsetChange={onHorizontalOffsetChange}
+          onPreviewObjectRecessChange={onPreviewObjectRecessChange}
         />
+        {!modelView ? (
+          <WorkspaceUploadModal onStlLoaded={onStlLoaded} />
+        ) : null}
+        {showPreviewReadyModal && modelView ? (
+          <WorkspacePreviewReadyModal
+            dimensionsMm={modelView.dimensionsMm}
+            gridfinityRecommendation={modelView.gridfinityRecommendation}
+            onCreatePreview={onCreatePreview}
+            onAdjustFirst={onDismissPreviewReady}
+          />
+        ) : null}
       </div>
     </main>
   )

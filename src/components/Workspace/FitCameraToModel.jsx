@@ -10,13 +10,16 @@ import { resolveModelPlacement } from '../../lib/modelOrientation/resolveModelPl
 const DEFAULT_VIEW_DIRECTION = new THREE.Vector3(1, 0.75, 1).normalize()
 const FIT_MARGIN = 1.35
 const _binBox = new THREE.Box3()
+const _placement = new THREE.Vector3()
 
 function getModelWorldBox(geometry, rotation, positionOffset, binPreview) {
-  const position = resolveModelPlacement(geometry, rotation, binPreview)
-  position.x += positionOffset.x
-  position.y += positionOffset.y
-  position.z += positionOffset.z
-  return computeWorldBoundingBox(geometry, rotation, position)
+  const base = resolveModelPlacement(geometry, rotation, binPreview)
+  _placement.set(
+    base.x + (positionOffset?.x ?? 0),
+    base.y,
+    base.z + (positionOffset?.z ?? 0),
+  )
+  return computeWorldBoundingBox(geometry, rotation, _placement)
 }
 
 function getBinWorldBox(widthMm, depthMm, heightMm) {
@@ -46,7 +49,7 @@ export default function FitCameraToModel({
     let box = getModelWorldBox(
       geometry,
       rotation,
-      positionOffset ?? { x: 0, y: 0, z: 0 },
+      positionOffset,
       binPreview,
     )
 
@@ -88,7 +91,6 @@ export default function FitCameraToModel({
     geometry,
     autoOrientation,
     userRotation,
-    positionOffset,
     fitKey,
     binPreview?.visible,
     binPreview?.widthMm,

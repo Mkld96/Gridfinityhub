@@ -1,5 +1,6 @@
 import { defaultBinHeightMm } from './defaultBinHeight.js'
 import { DEFAULT_FINGER_CLEARANCE_MM } from './previewBinDimensions.js'
+import { getCombinedRotation } from '../modelOrientation/modelView.js'
 import {
   clampPreviewWallHeightMm,
   computePreviewWallHeightMm,
@@ -15,10 +16,13 @@ import {
   computeSuggestedPreviewClearanceMm,
   getPreviewClearanceLimits,
 } from './previewClearance.js'
+import { clampGridCellCount } from './gridCellCount.js'
 
 export const DEFAULT_GRIDFINITY_SETTINGS = {
   gridX: 1,
   gridY: 1,
+  suggestedGridX: 1,
+  suggestedGridY: 1,
   heightMm: 42,
   clearanceMm: 1,
   fingerClearanceMm: DEFAULT_FINGER_CLEARANCE_MM,
@@ -44,7 +48,30 @@ export function sanitizeDimensionMm(value) {
   return value
 }
 
-export function refreshPreviewPlacementFields(settings) {
+function buildRecessOptions(settings, modelView, binTopY, binFloorY, objectHeightMm) {
+  const options = {
+    objectHeightMm,
+    binTopY,
+    binFloorY,
+    previewClearanceMm: settings.previewClearanceMm ?? 0,
+  }
+
+  if (modelView?.geometry) {
+    options.geometry = modelView.geometry
+    options.quaternion = getCombinedRotation(
+      modelView.autoOrientation,
+      modelView.userRotation,
+    )
+  }
+
+  return options
+}
+
+export function refreshPreviewPlacementFields(
+  settings,
+  modelView = null,
+  { recessMode = 'preserve' } = {},
+) {
   const objectHeightMm = sanitizeDimensionMm(settings.objectHeightMm)
   const previewWallHeightMm = clampPreviewWallHeightMm(
     settings.previewWallHeightMm,
@@ -52,19 +79,24 @@ export function refreshPreviewPlacementFields(settings) {
   )
   const binTopY = PREVIEW_BASE_HEIGHT_MM + previewWallHeightMm
   const binFloorY = PREVIEW_BASE_HEIGHT_MM
+  const recessOptions = buildRecessOptions(
+    settings,
+    modelView,
+    binTopY,
+    binFloorY,
+    objectHeightMm,
+  )
   const { minMm: recessMinMm, maxMm: recessMaxMm } =
-    getPreviewObjectRecessLimits(objectHeightMm, binTopY, binFloorY)
-  const suggestedObjectRecessMm = computeSuggestedObjectRecessMm(
-    objectHeightMm,
-    binTopY,
-    binFloorY,
-  )
-  const previewObjectRecessMm = clampPreviewObjectRecessMm(
-    settings.previewObjectRecessMm,
-    objectHeightMm,
-    binTopY,
-    binFloorY,
-  )
+    getPreviewObjectRecessLimits(recessOptions)
+  const suggestedObjectRecessMm =
+    computeSuggestedObjectRecessMm(recessOptions)
+  const previewObjectRecessMm =
+    recessMode === 'suggested'
+      ? suggestedObjectRecessMm
+      : clampPreviewObjectRecessMm(
+          settings.previewObjectRecessMm,
+          recessOptions,
+        )
 
   return {
     ...settings,
@@ -83,20 +115,15 @@ export function gridfinitySettingsFromModel(modelView) {
   const suggestedWallHeightMm = computePreviewWallHeightMm(modelHeight)
   const binTopY = PREVIEW_BASE_HEIGHT_MM + suggestedWallHeightMm
   const binFloorY = PREVIEW_BASE_HEIGHT_MM
-  const suggestedObjectRecessMm = computeSuggestedObjectRecessMm(
-    modelHeight,
-    binTopY,
-    binFloorY,
-  )
-  const { minMm: recessMinMm, maxMm: recessMaxMm } =
-    getPreviewObjectRecessLimits(modelHeight, binTopY, binFloorY)
   const { minMm: clearanceMinMm, maxMm: clearanceMaxMm } =
     getPreviewClearanceLimits()
   const suggestedPreviewClearanceMm = computeSuggestedPreviewClearanceMm()
 
-  return {
-    gridX: modelView.gridfinityRecommendation.gridX,
-    gridY: modelView.gridfinityRecommendation.gridY,
+  const baseSettings = {
+    gridX: clampGridCellCount(modelView.gridfinityRecommendation.gridX),
+    gridY: clampGridCellCount(modelView.gridfinityRecommendation.gridY),
+    suggestedGridX: clampGridCellCount(modelView.gridfinityRecommendation.gridX),
+    suggestedGridY: clampGridCellCount(modelView.gridfinityRecommendation.gridY),
     heightMm: defaultBinHeightMm(
       modelHeight,
       modelView.gridfinityRecommendation.clearanceMm,
@@ -108,40 +135,40 @@ export function gridfinitySettingsFromModel(modelView) {
     previewWallHeightMinMm: minMm,
     previewWallHeightMaxMm: maxMm,
     objectHeightMm: modelHeight,
-    suggestedObjectRecessMm,
-    previewObjectRecessMm: suggestedObjectRecessMm,
-    previewObjectRecessMinMm: recessMinMm,
-    previewObjectRecessMaxMm: recessMaxMm,
     suggestedPreviewClearanceMm,
     previewClearanceMm: suggestedPreviewClearanceMm,
     previewClearanceMinMm: clearanceMinMm,
     previewClearanceMaxMm: clearanceMaxMm,
   }
+
+  return refreshPreviewPlacementFields(baseSettings, modelView, {
+    recessMode: 'suggested',
+  })
 }
 
 /** Keep user preview tunables; refresh model-derived suggestions and limits. */
 export function mergeGridfinitySettingsFromModelView(previous, modelView) {
   const derived = gridfinitySettingsFromModel(modelView)
 
-  return refreshPreviewPlacementFields({
-    ...previous,
-    gridX: derived.gridX,
-    gridY: derived.gridY,
-    heightMm: derived.heightMm,
-    clearanceMm: derived.clearanceMm,
-    objectHeightMm: derived.objectHeightMm,
-    suggestedWallHeightMm: derived.suggestedWallHeightMm,
-    previewWallHeightMinMm: derived.previewWallHeightMinMm,
-    previewWallHeightMaxMm: derived.previewWallHeightMaxMm,
-    suggestedObjectRecessMm: derived.suggestedObjectRecessMm,
-    previewObjectRecessMinMm: derived.previewObjectRecessMinMm,
-    previewObjectRecessMaxMm: derived.previewObjectRecessMaxMm,
-    suggestedPreviewClearanceMm: derived.suggestedPreviewClearanceMm,
-    previewClearanceMinMm: derived.previewClearanceMinMm,
-    previewClearanceMaxMm: derived.previewClearanceMaxMm,
-    previewWallHeightMm: previous.previewWallHeightMm,
-    previewObjectRecessMm: previous.previewObjectRecessMm,
-    previewClearanceMm: previous.previewClearanceMm,
-    fingerClearanceMm: previous.fingerClearanceMm,
-  })
+  return refreshPreviewPlacementFields(
+    {
+      ...previous,
+      suggestedGridX: derived.suggestedGridX,
+      suggestedGridY: derived.suggestedGridY,
+      heightMm: derived.heightMm,
+      clearanceMm: derived.clearanceMm,
+      objectHeightMm: derived.objectHeightMm,
+      suggestedWallHeightMm: derived.suggestedWallHeightMm,
+      previewWallHeightMinMm: derived.previewWallHeightMinMm,
+      previewWallHeightMaxMm: derived.previewWallHeightMaxMm,
+      suggestedPreviewClearanceMm: derived.suggestedPreviewClearanceMm,
+      previewClearanceMinMm: derived.previewClearanceMinMm,
+      previewClearanceMaxMm: derived.previewClearanceMaxMm,
+      previewWallHeightMm: previous.previewWallHeightMm,
+      previewClearanceMm: previous.previewClearanceMm,
+      fingerClearanceMm: previous.fingerClearanceMm,
+    },
+    modelView,
+    { recessMode: 'suggested' },
+  )
 }

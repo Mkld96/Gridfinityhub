@@ -22,7 +22,47 @@ function buildModelMetrics(geometry, autoOrientation, userRotation) {
   }
 }
 
-export function createModelViewState(geometry) {
+const AXIS_VECTORS = {
+  x: new THREE.Vector3(1, 0, 0),
+  y: new THREE.Vector3(0, 1, 0),
+  z: new THREE.Vector3(0, 0, 1),
+}
+
+export function rotateUserModel90(modelViewState, axis) {
+  const axisVector = AXIS_VECTORS[axis]
+  if (!axisVector) {
+    return modelViewState
+  }
+
+  const delta = new THREE.Quaternion().setFromAxisAngle(axisVector, Math.PI / 2)
+  const userRotation = modelViewState.userRotation.clone().multiply(delta)
+  const metrics = buildModelMetrics(
+    modelViewState.geometry,
+    modelViewState.autoOrientation,
+    userRotation,
+  )
+
+  return {
+    ...modelViewState,
+    userRotation,
+    dimensionsMm: metrics.dimensionsMm,
+    dimensionsNumeric: metrics.dimensionsNumeric,
+    gridfinityRecommendation: metrics.gridfinityRecommendation,
+    viewRevision: modelViewState.viewRevision + 1,
+  }
+}
+
+export function createModelId() {
+  if (globalThis.crypto?.randomUUID) {
+    return globalThis.crypto.randomUUID()
+  }
+  return `model-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`
+}
+
+export function createModelViewState(
+  geometry,
+  { modelId = createModelId(), sourceObjectUrl = null, sourceFileName = null } = {},
+) {
   geometry.computeBoundingBox()
 
   const autoOrientation = computeAutoOrientationQuaternion(geometry)
@@ -30,6 +70,9 @@ export function createModelViewState(geometry) {
   const metrics = buildModelMetrics(geometry, autoOrientation, userRotation)
 
   return {
+    modelId,
+    sourceObjectUrl,
+    sourceFileName,
     geometry,
     autoOrientation,
     userRotation,

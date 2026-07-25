@@ -1,4 +1,9 @@
 import * as THREE from 'three'
+import {
+  computeContentWorldBoundingBox,
+  getContentGroupPivotOffset,
+  getPivotAdjustedMinY,
+} from './pivotPlacement.js'
 
 const _scratchGeometry = new THREE.BufferGeometry()
 const _size = new THREE.Vector3()
@@ -66,24 +71,22 @@ export function getDownwardFacingArea(geometry, quaternion, normalThreshold = 0.
 }
 
 export function computePlacementPosition(geometry, quaternion) {
-  _scratchGeometry.copy(geometry)
-  _scratchGeometry.applyQuaternion(quaternion)
-  _scratchGeometry.computeBoundingBox()
+  const pivotOffset = getContentGroupPivotOffset(geometry, quaternion)
+  const pivotMinY = getPivotAdjustedMinY(geometry, quaternion, pivotOffset)
 
-  const box = _scratchGeometry.boundingBox
-  const center = new THREE.Vector3()
-  box.getCenter(center)
-
-  return new THREE.Vector3(-center.x, -box.min.y, -center.z)
+  return new THREE.Vector3(0, -pivotMinY, 0)
 }
 
 export function computeWorldBoundingBox(geometry, quaternion, position) {
-  _scratchGeometry.copy(geometry)
-  _scratchGeometry.applyQuaternion(quaternion)
-  _scratchGeometry.computeBoundingBox()
-
-  const box = _scratchGeometry.boundingBox.clone()
-  box.min.add(position)
-  box.max.add(position)
-  return box
+  const pivotOffset = getContentGroupPivotOffset(geometry, quaternion)
+  const placement =
+    position instanceof THREE.Vector3
+      ? position
+      : new THREE.Vector3(position.x, position.y, position.z)
+  return computeContentWorldBoundingBox(
+    geometry,
+    quaternion,
+    pivotOffset,
+    placement,
+  )
 }

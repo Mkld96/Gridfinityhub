@@ -1,13 +1,10 @@
+import { useEffect, useState } from 'react'
+import {
+  GRID_CELL_MAX,
+  GRID_CELL_MIN,
+  commitGridCellDraft,
+} from '../../lib/gridfinity/gridCellCount.js'
 import './GridfinitySettings.css'
-import './PreviewWallHeightControl.css'
-
-function clampGrid(value) {
-  const parsed = Number.parseInt(String(value), 10)
-  if (Number.isNaN(parsed) || parsed < 1) {
-    return 1
-  }
-  return parsed
-}
 
 function clampMm(value, min = 1) {
   const parsed = Number.parseFloat(String(value))
@@ -17,6 +14,41 @@ function clampMm(value, min = 1) {
   return parsed
 }
 
+function GridCellInput({ label, committedValue, disabled, onCommit }) {
+  const [draft, setDraft] = useState(String(committedValue))
+
+  useEffect(() => {
+    setDraft(String(committedValue))
+  }, [committedValue])
+
+  function commitDraft() {
+    onCommit(commitGridCellDraft(draft, committedValue))
+  }
+
+  return (
+    <label className="gridfinity-settings__grid-field">
+      <span className="gridfinity-settings__label">{label}</span>
+      <input
+        className="gridfinity-settings__input gridfinity-settings__input--grid"
+        type="number"
+        min={GRID_CELL_MIN}
+        max={GRID_CELL_MAX}
+        step={1}
+        inputMode="numeric"
+        disabled={disabled}
+        value={draft}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={commitDraft}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') {
+            event.currentTarget.blur()
+          }
+        }}
+      />
+    </label>
+  )
+}
+
 export default function GridfinitySettings({
   disabled,
   settings,
@@ -24,6 +56,7 @@ export default function GridfinitySettings({
   onResetPreviewWallHeight,
   onResetPreviewObjectRecess,
   onResetPreviewClearance,
+  onUseRecommendedGridSize,
 }) {
   function update(field, rawValue) {
     onChange({
@@ -57,45 +90,52 @@ export default function GridfinitySettings({
     )
   }
 
+  const suggestedGridX = settings.suggestedGridX ?? settings.gridX
+  const suggestedGridY = settings.suggestedGridY ?? settings.gridY
+
   return (
     <div className="gridfinity-settings">
-      <label className="gridfinity-settings__field">
-        <span className="gridfinity-settings__label">Grid X</span>
-        <input
-          className="gridfinity-settings__input"
-          type="number"
-          min={1}
-          step={1}
+      <div className="gridfinity-settings__grid-size">
+        <span className="gridfinity-settings__group-label">Grid size</span>
+        <div className="gridfinity-settings__grid-row">
+          <GridCellInput
+            label="Grid X"
+            committedValue={settings.gridX}
+            disabled={disabled}
+            onCommit={(value) => update('gridX', value)}
+          />
+          <span className="gridfinity-settings__grid-sep" aria-hidden>
+            ×
+          </span>
+          <GridCellInput
+            label="Grid Y"
+            committedValue={settings.gridY}
+            disabled={disabled}
+            onCommit={(value) => update('gridY', value)}
+          />
+        </div>
+        <p className="gridfinity-settings__helper-text">
+          Recommended: {suggestedGridX} × {suggestedGridY}
+        </p>
+        <button
+          type="button"
+          className="gridfinity-settings__helper-link"
           disabled={disabled}
-          value={settings.gridX}
-          onChange={(event) =>
-            update('gridX', clampGrid(event.target.value))
-          }
-        />
-      </label>
-      <label className="gridfinity-settings__field">
-        <span className="gridfinity-settings__label">Grid Y</span>
-        <input
-          className="gridfinity-settings__input"
-          type="number"
-          min={1}
-          step={1}
-          disabled={disabled}
-          value={settings.gridY}
-          onChange={(event) =>
-            update('gridY', clampGrid(event.target.value))
-          }
-        />
-      </label>
-      <div className="preview-wall-height">
-        <div className="preview-wall-height__header">
-          <span className="gridfinity-settings__label">Preview wall height</span>
-          <span className="preview-wall-height__value">
+          onClick={onUseRecommendedGridSize}
+        >
+          Use recommended size
+        </button>
+      </div>
+
+      <div className="gridfinity-settings__control">
+        <div className="gridfinity-settings__control-header">
+          <span className="gridfinity-settings__label">Bin height</span>
+          <span className="gridfinity-settings__value">
             {settings.previewWallHeightMm} mm
           </span>
         </div>
         <input
-          className="preview-wall-height__slider"
+          className="gridfinity-settings__slider"
           type="range"
           min={wallMin}
           max={wallMax}
@@ -107,57 +147,33 @@ export default function GridfinitySettings({
               'previewWallHeightMm',
               Math.min(
                 wallMax,
-                Math.max(wallMin, Number.parseFloat(event.target.value) || wallMin),
+                Math.max(
+                  wallMin,
+                  Number.parseFloat(event.target.value) || wallMin,
+                ),
               ),
             )
           }
         />
-        <label className="gridfinity-settings__field">
-          <span className="gridfinity-settings__label">Wall height (mm)</span>
-          <input
-            className="gridfinity-settings__input"
-            type="number"
-            min={wallMin}
-            max={wallMax}
-            step={0.5}
-            disabled={disabled}
-            value={settings.previewWallHeightMm}
-            onChange={(event) =>
-              update(
-                'previewWallHeightMm',
-                Math.min(
-                  wallMax,
-                  Math.max(
-                    wallMin,
-                    Number.parseFloat(event.target.value) || wallMin,
-                  ),
-                ),
-              )
-            }
-          />
-        </label>
-        <p className="preview-wall-height__hint">
-          Suggested: {settings.suggestedWallHeightMm} mm (about 50% of object
-          height)
-        </p>
         <button
           type="button"
-          className="preview-wall-height__reset"
+          className="gridfinity-settings__helper-link"
           disabled={disabled}
           onClick={onResetPreviewWallHeight}
         >
-          Reset to suggested height
+          Suggested {settings.suggestedWallHeightMm} mm
         </button>
       </div>
-      <div className="preview-wall-height">
-        <div className="preview-wall-height__header">
-          <span className="gridfinity-settings__label">Cutout depth</span>
-          <span className="preview-wall-height__value">
+
+      <div className="gridfinity-settings__control">
+        <div className="gridfinity-settings__control-header">
+          <span className="gridfinity-settings__label">Object recess</span>
+          <span className="gridfinity-settings__value">
             {settings.previewObjectRecessMm} mm
           </span>
         </div>
         <input
-          className="preview-wall-height__slider"
+          className="gridfinity-settings__slider"
           type="range"
           min={recessMin}
           max={Math.max(recessMin, recessMax)}
@@ -168,43 +184,25 @@ export default function GridfinitySettings({
             update('previewObjectRecessMm', clampRecess(event.target.value))
           }
         />
-        <label className="gridfinity-settings__field">
-          <span className="gridfinity-settings__label">Object recess (mm)</span>
-          <input
-            className="gridfinity-settings__input"
-            type="number"
-            min={recessMin}
-            max={Math.max(recessMin, recessMax)}
-            step={0.5}
-            disabled={disabled || recessMax <= recessMin}
-            value={settings.previewObjectRecessMm}
-            onChange={(event) =>
-              update('previewObjectRecessMm', clampRecess(event.target.value))
-            }
-          />
-        </label>
-        <p className="preview-wall-height__hint">
-          Suggested: {settings.suggestedObjectRecessMm} mm (about 50% of object
-          height below the bin top)
-        </p>
         <button
           type="button"
-          className="preview-wall-height__reset"
+          className="gridfinity-settings__helper-link"
           disabled={disabled}
           onClick={onResetPreviewObjectRecess}
         >
-          Reset to suggested depth
+          Suggested {settings.suggestedObjectRecessMm} mm
         </button>
       </div>
-      <div className="preview-wall-height">
-        <div className="preview-wall-height__header">
+
+      <div className="gridfinity-settings__control">
+        <div className="gridfinity-settings__control-header">
           <span className="gridfinity-settings__label">Clearance</span>
-          <span className="preview-wall-height__value">
+          <span className="gridfinity-settings__value">
             {settings.previewClearanceMm} mm
           </span>
         </div>
         <input
-          className="preview-wall-height__slider"
+          className="gridfinity-settings__slider"
           type="range"
           min={clearanceMin}
           max={clearanceMax}
@@ -215,62 +213,53 @@ export default function GridfinitySettings({
             update('previewClearanceMm', clampClearance(event.target.value))
           }
         />
-        <label className="gridfinity-settings__field">
-          <span className="gridfinity-settings__label">Clearance (mm)</span>
-          <input
-            className="gridfinity-settings__input"
-            type="number"
-            min={clearanceMin}
-            max={clearanceMax}
-            step={0.1}
-            disabled={disabled}
-            value={settings.previewClearanceMm}
-            onChange={(event) =>
-              update('previewClearanceMm', clampClearance(event.target.value))
-            }
-          />
-        </label>
-        <p className="preview-wall-height__hint">
-          Suggested: {settings.suggestedPreviewClearanceMm} mm from the model
-          surface (normal-offset preview shell)
-        </p>
         <button
           type="button"
-          className="preview-wall-height__reset"
+          className="gridfinity-settings__helper-link"
           disabled={disabled}
           onClick={onResetPreviewClearance}
         >
-          Reset to suggested clearance
+          Suggested {settings.suggestedPreviewClearanceMm} mm
         </button>
       </div>
-      <label className="gridfinity-settings__field">
-        <span className="gridfinity-settings__label">Height (mm)</span>
-        <input
-          className="gridfinity-settings__input"
-          type="number"
-          min={1}
-          step={1}
-          disabled={disabled}
-          value={settings.heightMm}
-          onChange={(event) =>
-            update('heightMm', clampMm(event.target.value))
-          }
-        />
-      </label>
-      <label className="gridfinity-settings__field">
-        <span className="gridfinity-settings__label">Finger clearance (mm)</span>
-        <input
-          className="gridfinity-settings__input"
-          type="number"
-          min={0}
-          step={0.5}
-          disabled={disabled}
-          value={settings.fingerClearanceMm}
-          onChange={(event) =>
-            update('fingerClearanceMm', clampMm(event.target.value, 0))
-          }
-        />
-      </label>
+
+      <details className="gridfinity-settings__advanced">
+        <summary className="gridfinity-settings__advanced-summary">
+          Export options
+        </summary>
+        <div className="gridfinity-settings__advanced-body">
+          <label className="gridfinity-settings__field">
+            <span className="gridfinity-settings__label">Bin height (mm)</span>
+            <input
+              className="gridfinity-settings__input"
+              type="number"
+              min={1}
+              step={1}
+              disabled={disabled}
+              value={settings.heightMm}
+              onChange={(event) =>
+                update('heightMm', clampMm(event.target.value))
+              }
+            />
+          </label>
+          <label className="gridfinity-settings__field">
+            <span className="gridfinity-settings__label">
+              Finger clearance (mm)
+            </span>
+            <input
+              className="gridfinity-settings__input"
+              type="number"
+              min={0}
+              step={0.5}
+              disabled={disabled}
+              value={settings.fingerClearanceMm}
+              onChange={(event) =>
+                update('fingerClearanceMm', clampMm(event.target.value, 0))
+              }
+            />
+          </label>
+        </div>
+      </details>
     </div>
   )
 }

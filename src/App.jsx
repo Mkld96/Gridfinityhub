@@ -3,19 +3,27 @@ import TopBar from './components/TopBar/TopBar.jsx'
 import LeftSidebar from './components/LeftSidebar/LeftSidebar.jsx'
 import RightSidebar from './components/RightSidebar/RightSidebar.jsx'
 import Workspace from './components/Workspace/Workspace.jsx'
-import { createModelViewState, resetModelRotation } from './lib/modelOrientation/modelView.js'
+import {
+  createModelId,
+  createModelViewState,
+  getCombinedRotation,
+  resetModelRotation,
+  rotateUserModel90,
+} from './lib/modelOrientation/modelView.js'
+import { resolveModelPlacement } from './lib/modelOrientation/resolveModelPlacement.js'
 import { computePreviewBinSpec } from './lib/gridfinity/previewBinDimensions.js'
 import { clampPreviewClearanceMm } from './lib/gridfinity/previewClearance.js'
 import {
-  computeSuggestedObjectRecessMm,
-} from './lib/gridfinity/previewObjectRecess.js'
-import { PREVIEW_BASE_HEIGHT_MM } from './lib/gridfinity/previewBinLayout.js'
+  clampHorizontalPositionOffset,
+} from './lib/gridfinity/previewPlacementBounds.js'
 import {
   DEFAULT_GRIDFINITY_SETTINGS,
   gridfinitySettingsFromModel,
   mergeGridfinitySettingsFromModelView,
   refreshPreviewPlacementFields,
 } from './lib/gridfinity/gridfinitySettingsState.js'
+import { clampGridCellCount } from './lib/gridfinity/gridCellCount.js'
+import { disposeOwnedModelViewResources } from './lib/modelOrientation/disposeModelResources.js'
 import './App.css'
 
 const ZERO_OFFSET = { x: 0, y: 0, z: 0 }
@@ -28,26 +36,52 @@ function App() {
   const [positionOffset, setPositionOffset] = useState(ZERO_OFFSET)
   const [binPreviewActive, setBinPreviewActive] = useState(false)
   const [cameraFitRevision, setCameraFitRevision] = useState(0)
-  const loadedGeometryRef = useRef(null)
+  /** When set, matches modelView.modelId and shows the post-upload preview-ready modal. */
+  const [previewReadyForModelId, setPreviewReadyForModelId] = useState(null)
+  const loadedModelIdRef = useRef(null)
+  const ownedModelResourcesRef = useRef(null)
 
-  const handleStlLoaded = useCallback((geometry) => {
-    setModelView((current) => {
-      current?.geometry?.dispose()
-      return createModelViewState(geometry)
-    })
+  const handleStlLoaded = useCallback((loadResult) => {
+    const modelId = createModelId()
+    setModelView(
+      createModelViewState(loadResult.geometry, {
+        modelId,
+        sourceObjectUrl: loadResult.objectUrl,
+        sourceFileName: loadResult.fileName,
+      }),
+    )
     setPositionOffset(ZERO_OFFSET)
     setBinPreviewActive(false)
+    setPreviewReadyForModelId(modelId)
+    setCameraFitRevision((key) => key + 1)
   }, [])
 
   useEffect(() => {
+    const previous = ownedModelResourcesRef.current
+    const next = modelView
+      ? {
+          modelId: modelView.modelId,
+          geometry: modelView.geometry,
+          sourceObjectUrl: modelView.sourceObjectUrl,
+        }
+      : null
+
+    if (previous && (!next || previous.modelId !== next.modelId)) {
+      disposeOwnedModelViewResources(previous)
+    }
+
+    ownedModelResourcesRef.current = next
+  }, [modelView?.modelId, modelView?.geometry, modelView?.sourceObjectUrl])
+
+  useEffect(() => {
     if (!modelView) {
-      loadedGeometryRef.current = null
+      loadedModelIdRef.current = null
       return
     }
 
-    const isNewUpload = modelView.geometry !== loadedGeometryRef.current
+    const isNewUpload = modelView.modelId !== loadedModelIdRef.current
     if (isNewUpload) {
-      loadedGeometryRef.current = modelView.geometry
+      loadedModelIdRef.current = modelView.modelId
       setGridfinitySettings(gridfinitySettingsFromModel(modelView))
       return
     }
@@ -56,77 +90,6 @@ function App() {
       mergeGridfinitySettingsFromModelView(previous, modelView),
     )
   }, [modelView, modelView?.viewRevision])
-
-  const handleResetRotation = useCallback(() => {
-    setModelView((current) =>
-      current ? resetModelRotation(current) : current,
-    )
-    setPositionOffset(ZERO_OFFSET)
-  }, [])
-
-  const handleCenterObject = useCallback(() => {
-    setPositionOffset(ZERO_OFFSET)
-    setCameraFitRevision((key) => key + 1)
-  }, [])
-
-  const handleResetPreviewWallHeight = useCallback(() => {
-    setGridfinitySettings((current) =>
-      refreshPreviewPlacementFields({
-        ...current,
-        previewWallHeightMm: current.suggestedWallHeightMm,
-      }),
-    )
-  }, [])
-
-  const handleResetPreviewObjectRecess = useCallback(() => {
-    setGridfinitySettings((current) => {
-      const binTopY =
-        PREVIEW_BASE_HEIGHT_MM + (current.previewWallHeightMm ?? 0)
-      const suggested = computeSuggestedObjectRecessMm(
-        current.objectHeightMm,
-        binTopY,
-        PREVIEW_BASE_HEIGHT_MM,
-      )
-      return refreshPreviewPlacementFields({
-        ...current,
-        previewObjectRecessMm: suggested,
-        suggestedObjectRecessMm: suggested,
-      })
-    })
-  }, [])
-
-  const handleResetPreviewClearance = useCallback(() => {
-    setGridfinitySettings((current) => ({
-      ...current,
-      previewClearanceMm: current.suggestedPreviewClearanceMm,
-    }))
-  }, [])
-
-  const handleGridfinitySettingsChange = useCallback((next) => {
-    setGridfinitySettings((current) => {
-      const merged = { ...current, ...next }
-      const withClearance = {
-        ...merged,
-        previewClearanceMm: clampPreviewClearanceMm(
-          next.previewClearanceMm !== undefined
-            ? next.previewClearanceMm
-            : merged.previewClearanceMm,
-        ),
-      }
-      return refreshPreviewPlacementFields(withClearance)
-    })
-  }, [])
-
-  const handleToggleBinPreview = useCallback(() => {
-    setBinPreviewActive((active) => {
-      const next = !active
-      if (next) {
-        setPositionOffset(ZERO_OFFSET)
-      }
-      return next
-    })
-    setCameraFitRevision((key) => key + 1)
-  }, [])
 
   const binPreview = useMemo(() => {
     if (
@@ -141,14 +104,22 @@ function App() {
       modelView.dimensionsNumeric,
       modelView.gridfinityRecommendation,
       {
+        gridX: gridfinitySettings.gridX,
+        gridY: gridfinitySettings.gridY,
         previewClearanceMm: gridfinitySettings.previewClearanceMm,
         previewWallHeightMm: gridfinitySettings.previewWallHeightMm,
         previewObjectRecessMm: gridfinitySettings.previewObjectRecessMm,
+        geometry: modelView.geometry,
+        orientationQuaternion: getCombinedRotation(
+          modelView.autoOrientation,
+          modelView.userRotation,
+        ),
       },
     )
 
     return {
       visible: true,
+      objectHeightMm: modelView.dimensionsNumeric.y,
       ...spec,
     }
   }, [
@@ -156,12 +127,197 @@ function App() {
     modelView?.dimensionsNumeric,
     modelView?.gridfinityRecommendation,
     modelView?.viewRevision,
+    modelView?.autoOrientation,
+    modelView?.userRotation,
+    modelView?.geometry,
     gridfinitySettings.previewClearanceMm,
     gridfinitySettings.previewWallHeightMm,
     gridfinitySettings.previewObjectRecessMm,
+    gridfinitySettings.gridX,
+    gridfinitySettings.gridY,
   ])
 
-  const cameraFitKey = (modelView?.viewRevision ?? 0) + cameraFitRevision
+  const clampHorizontalOffset = useCallback(
+    (offset) => {
+      if (!modelView) {
+        return ZERO_OFFSET
+      }
+
+      const rotation = getCombinedRotation(
+        modelView.autoOrientation,
+        modelView.userRotation,
+      )
+      const basePosition = resolveModelPlacement(
+        modelView.geometry,
+        rotation,
+        binPreview,
+      )
+
+      return clampHorizontalPositionOffset(offset, {
+        geometry: modelView.geometry,
+        quaternion: rotation,
+        basePosition,
+        binPreview,
+        previewClearanceMm: gridfinitySettings.previewClearanceMm,
+      })
+    },
+    [modelView, binPreview, gridfinitySettings.previewClearanceMm],
+  )
+
+  useEffect(() => {
+    if (!modelView || !binPreview?.visible) {
+      return
+    }
+
+    setPositionOffset((current) => clampHorizontalOffset(current))
+  }, [
+    modelView?.viewRevision,
+    binPreview?.widthMm,
+    binPreview?.depthMm,
+    binPreview?.wallHeightMm,
+    gridfinitySettings.previewClearanceMm,
+    gridfinitySettings.previewObjectRecessMm,
+    clampHorizontalOffset,
+    modelView,
+    binPreview?.visible,
+  ])
+
+  const handleHorizontalOffsetChange = useCallback(
+    (offset) => {
+      setPositionOffset(clampHorizontalOffset(offset))
+    },
+    [clampHorizontalOffset],
+  )
+
+  const handlePreviewObjectRecessChange = useCallback(
+    (recessMm) => {
+      setGridfinitySettings((current) =>
+        refreshPreviewPlacementFields(
+          { ...current, previewObjectRecessMm: recessMm },
+          modelView,
+        ),
+      )
+    },
+    [modelView],
+  )
+
+  const handleRotate90 = useCallback(
+    (axis) => {
+      setModelView((current) =>
+        current ? rotateUserModel90(current, axis) : current,
+      )
+      setPositionOffset((current) => clampHorizontalOffset(current))
+      setCameraFitRevision((key) => key + 1)
+    },
+    [clampHorizontalOffset],
+  )
+
+  const handleCenterModel = useCallback(() => {
+    setPositionOffset(ZERO_OFFSET)
+  }, [])
+
+  const handleResetPlacement = useCallback(() => {
+    setModelView((current) =>
+      current ? resetModelRotation(current) : current,
+    )
+    setPositionOffset(ZERO_OFFSET)
+    setCameraFitRevision((key) => key + 1)
+  }, [])
+
+  const handleResetPreviewWallHeight = useCallback(() => {
+    setGridfinitySettings((current) =>
+      refreshPreviewPlacementFields(
+        {
+          ...current,
+          previewWallHeightMm: current.suggestedWallHeightMm,
+        },
+        modelView,
+      ),
+    )
+  }, [modelView])
+
+  const handleResetPreviewObjectRecess = useCallback(() => {
+    setGridfinitySettings((current) =>
+      refreshPreviewPlacementFields(current, modelView, {
+        recessMode: 'suggested',
+      }),
+    )
+  }, [modelView])
+
+  const handleResetPreviewClearance = useCallback(() => {
+    setGridfinitySettings((current) =>
+      refreshPreviewPlacementFields(
+        {
+          ...current,
+          previewClearanceMm: current.suggestedPreviewClearanceMm,
+        },
+        modelView,
+      ),
+    )
+  }, [modelView])
+
+  const handleGridfinitySettingsChange = useCallback(
+    (next) => {
+      setGridfinitySettings((current) => {
+        const merged = { ...current, ...next }
+        if (next.gridX !== undefined) {
+          merged.gridX = clampGridCellCount(next.gridX, current.gridX)
+        }
+        if (next.gridY !== undefined) {
+          merged.gridY = clampGridCellCount(next.gridY, current.gridY)
+        }
+        const withClearance = {
+          ...merged,
+          previewClearanceMm: clampPreviewClearanceMm(
+            next.previewClearanceMm !== undefined
+              ? next.previewClearanceMm
+              : merged.previewClearanceMm,
+          ),
+        }
+        return refreshPreviewPlacementFields(withClearance, modelView)
+      })
+    },
+    [modelView],
+  )
+
+  const handleUseRecommendedGridSize = useCallback(() => {
+    setGridfinitySettings((current) => ({
+      ...current,
+      gridX: clampGridCellCount(current.suggestedGridX),
+      gridY: clampGridCellCount(current.suggestedGridY),
+    }))
+  }, [])
+
+  const handleToggleBinPreview = useCallback(() => {
+    setBinPreviewActive((active) => {
+      const next = !active
+      if (next) {
+        setPositionOffset(ZERO_OFFSET)
+        setPreviewReadyForModelId(null)
+      }
+      return next
+    })
+  }, [])
+
+  const handleCreatePreviewFromModal = useCallback(() => {
+    setBinPreviewActive(true)
+    setPositionOffset(ZERO_OFFSET)
+    setPreviewReadyForModelId(null)
+  }, [])
+
+  const handleDismissPreviewReadyModal = useCallback(() => {
+    setPreviewReadyForModelId(null)
+  }, [])
+
+  const showPreviewReadyModal =
+    modelView !== null &&
+    previewReadyForModelId !== null &&
+    previewReadyForModelId === modelView.modelId
+
+  const cameraFitKey =
+    (modelView?.modelId ?? 'none') +
+    ':' +
+    ((modelView?.viewRevision ?? 0) + cameraFitRevision)
 
   return (
     <div className="app-shell">
@@ -170,19 +326,29 @@ function App() {
         <LeftSidebar
           onStlLoaded={handleStlLoaded}
           hasModel={modelView !== null}
-          onResetRotation={handleResetRotation}
-          onCenterObject={handleCenterObject}
+          onRotate90X={() => handleRotate90('x')}
+          onRotate90Y={() => handleRotate90('y')}
+          onRotate90Z={() => handleRotate90('z')}
+          onCenterModel={handleCenterModel}
+          onResetPlacement={handleResetPlacement}
           gridfinitySettings={gridfinitySettings}
           onGridfinitySettingsChange={handleGridfinitySettingsChange}
           onResetPreviewWallHeight={handleResetPreviewWallHeight}
           onResetPreviewObjectRecess={handleResetPreviewObjectRecess}
           onResetPreviewClearance={handleResetPreviewClearance}
+          onUseRecommendedGridSize={handleUseRecommendedGridSize}
         />
         <Workspace
           modelView={modelView}
           positionOffset={positionOffset}
           binPreview={binPreview}
           cameraFitKey={cameraFitKey}
+          onHorizontalOffsetChange={handleHorizontalOffsetChange}
+          onPreviewObjectRecessChange={handlePreviewObjectRecessChange}
+          onStlLoaded={handleStlLoaded}
+          showPreviewReadyModal={showPreviewReadyModal}
+          onCreatePreview={handleCreatePreviewFromModal}
+          onDismissPreviewReady={handleDismissPreviewReadyModal}
         />
         <RightSidebar
           hasModel={modelView !== null}

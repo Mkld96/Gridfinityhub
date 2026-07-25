@@ -4,10 +4,17 @@
   gap: 8px;
 }
 
-.gridfinity-settings__field {
+.gridfinity-settings__control {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
+}
+
+.gridfinity-settings__control-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 .gridfinity-settings__label {
@@ -16,14 +23,141 @@
   font-weight: 500;
 }
 
+.gridfinity-settings__value {
+  font-family: var(--font-mono, ui-monospace, Consolas, monospace);
+  font-size: 10px;
+  color: var(--color-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.gridfinity-settings__slider {
+  width: 100%;
+  height: 4px;
+  accent-color: var(--color-accent);
+}
+
+.gridfinity-settings__helper-link {
+  align-self: flex-start;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--color-text-dim);
+  font-size: 10px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.gridfinity-settings__helper-link:hover:not(:disabled) {
+  color: var(--color-text-muted);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.gridfinity-settings__helper-link:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+.gridfinity-settings__helper-link:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.gridfinity-settings__group-label {
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--color-text-dim);
+}
+
+.gridfinity-settings__grid-size {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 2px;
+}
+
+.gridfinity-settings__grid-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.gridfinity-settings__grid-field {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.gridfinity-settings__grid-sep {
+  flex-shrink: 0;
+  padding-bottom: 7px;
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+
+.gridfinity-settings__input--grid {
+  text-align: center;
+}
+
+.gridfinity-settings__helper-text {
+  margin: 0;
+  font-size: 10px;
+  color: var(--color-text-dim);
+}
+
+.gridfinity-settings__advanced {
+  margin-top: 4px;
+  padding-top: 6px;
+  border-top: 1px solid var(--color-border-subtle);
+}
+
+.gridfinity-settings__advanced-summary {
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--color-text-dim);
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+
+.gridfinity-settings__advanced-summary::-webkit-details-marker {
+  display: none;
+}
+
+.gridfinity-settings__advanced-summary::before {
+  content: '▸ ';
+}
+
+.gridfinity-settings__advanced[open] .gridfinity-settings__advanced-summary::before {
+  content: '▾ ';
+}
+
+.gridfinity-settings__advanced-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 6px;
+}
+
+.gridfinity-settings__field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
 .gridfinity-settings__input {
   width: 100%;
-  padding: 6px 8px;
-  border-radius: 6px;
+  padding: 5px 7px;
+  border-radius: 4px;
   border: 1px solid var(--color-border);
   background: var(--color-bg-elevated);
   color: var(--color-text);
-  font-size: 12px;
+  font-size: 11px;
   font-family: var(--font-mono, ui-monospace, Consolas, monospace);
 }
 

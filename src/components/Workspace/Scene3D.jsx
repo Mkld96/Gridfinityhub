@@ -8,7 +8,6 @@ import GridfinityBinPreview, {
 } from './GridfinityBinPreview.jsx'
 
 const WORKSPACE_BG = '#18191c'
-const DEFAULT_TARGET = [0, 0.5, 0]
 
 function TestObject() {
   return (
@@ -19,7 +18,14 @@ function TestObject() {
   )
 }
 
-export default function Scene3D({ modelView, positionOffset, binPreview, cameraFitKey = 0 }) {
+export default function Scene3D({
+  modelView,
+  positionOffset,
+  binPreview,
+  cameraFitKey = 0,
+  onHorizontalOffsetChange,
+  onPreviewObjectRecessChange,
+}) {
   return (
     <Canvas
       className="workspace__canvas"
@@ -51,13 +57,19 @@ export default function Scene3D({ modelView, positionOffset, binPreview, cameraF
             />
           ) : null}
           <UploadedModel
+            key={`model-${modelView.modelId}`}
+            modelId={modelView.modelId}
             geometry={modelView.geometry}
             autoOrientation={modelView.autoOrientation}
             userRotation={modelView.userRotation}
             positionOffset={positionOffset}
             binPreview={binPreview}
+            previewClearanceMm={binPreview?.previewClearanceMm ?? 0}
+            onHorizontalOffsetChange={onHorizontalOffsetChange}
+            onPreviewObjectRecessChange={onPreviewObjectRecessChange}
           />
           <FitCameraToModel
+            key={`camera-${modelView.modelId}`}
             geometry={modelView.geometry}
             autoOrientation={modelView.autoOrientation}
             userRotation={modelView.userRotation}
@@ -71,7 +83,6 @@ export default function Scene3D({ modelView, positionOffset, binPreview, cameraF
       )}
       <OrbitControls
         makeDefault
-        target={DEFAULT_TARGET}
         enableDamping
         dampingFactor={0.08}
         enablePan={false}

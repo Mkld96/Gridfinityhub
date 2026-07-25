@@ -1,5 +1,5 @@
 import { useId, useRef, useState } from 'react'
-import { loadStlFromFile } from '../../lib/loadStlFromFile.js'
+import { uploadStlFile } from '../../lib/uploadStlFile.js'
 import './UploadStlButton.css'
 
 export default function UploadStlButton({ onStlLoaded }) {
@@ -18,9 +18,8 @@ export default function UploadStlButton({ onStlLoaded }) {
 
     setLoading(true)
     try {
-      const geometry = await loadStlFromFile(file)
-      onStlLoaded(geometry, file.name)
-      setFileName(file.name)
+      const loadResult = await uploadStlFile(file, onStlLoaded)
+      setFileName(loadResult.fileName)
     } catch (error) {
       console.error(error)
       window.alert(

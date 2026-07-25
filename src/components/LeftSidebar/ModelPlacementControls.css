@@ -1,0 +1,17 @@
+.model-placement {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.model-placement__button-row {
+  display: flex;
+  gap: 4px;
+}
+
+.model-placement__button-row .sidebar-action--compact {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 4px;
+  font-size: 10px;
+}

@@ -1,19 +1,22 @@
 import UploadStlButton from './UploadStlButton.jsx'
-import ResetRotationButton from './ResetRotationButton.jsx'
-import CenterObjectButton from './CenterObjectButton.jsx'
+import ModelPlacementControls from './ModelPlacementControls.jsx'
 import GridfinitySettings from './GridfinitySettings.jsx'
 import '../sidebar-shared.css'
 
 export default function LeftSidebar({
   onStlLoaded,
   hasModel,
-  onResetRotation,
-  onCenterObject,
+  onRotate90X,
+  onRotate90Y,
+  onRotate90Z,
+  onCenterModel,
+  onResetPlacement,
   gridfinitySettings,
   onGridfinitySettingsChange,
   onResetPreviewWallHeight,
   onResetPreviewObjectRecess,
   onResetPreviewClearance,
+  onUseRecommendedGridSize,
 }) {
   return (
     <aside className="sidebar sidebar--left" aria-label="Tools">
@@ -26,14 +29,14 @@ export default function LeftSidebar({
           <UploadStlButton onStlLoaded={onStlLoaded} />
         </section>
         <section className="sidebar__section">
-          <h3 className="sidebar__section-title">Rotation</h3>
-          <ResetRotationButton
+          <h3 className="sidebar__section-title">Placement</h3>
+          <ModelPlacementControls
             disabled={!hasModel}
-            onClick={onResetRotation}
-          />
-          <CenterObjectButton
-            disabled={!hasModel}
-            onClick={onCenterObject}
+            onRotate90X={onRotate90X}
+            onRotate90Y={onRotate90Y}
+            onRotate90Z={onRotate90Z}
+            onCenterModel={onCenterModel}
+            onResetPlacement={onResetPlacement}
           />
         </section>
         <section className="sidebar__section">
@@ -45,6 +48,7 @@ export default function LeftSidebar({
             onResetPreviewWallHeight={onResetPreviewWallHeight}
             onResetPreviewObjectRecess={onResetPreviewObjectRecess}
             onResetPreviewClearance={onResetPreviewClearance}
+            onUseRecommendedGridSize={onUseRecommendedGridSize}
           />
         </section>
       </div>

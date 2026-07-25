@@ -21,12 +21,18 @@ export function loadStlFromFile(file) {
     }
 
     reader.onload = () => {
+      const objectUrl = URL.createObjectURL(file)
       try {
         const loader = new STLLoader()
         const geometry = loader.parse(reader.result)
         prepareLoadedGeometry(geometry)
-        resolve(geometry)
+        resolve({
+          geometry,
+          objectUrl,
+          fileName: file.name,
+        })
       } catch (error) {
+        URL.revokeObjectURL(objectUrl)
         reject(error instanceof Error ? error : new Error('Invalid STL file'))
       }
     }
