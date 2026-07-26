@@ -1,4 +1,4 @@
-import { useLayoutEffect } from 'react'
+import { useLayoutEffect, memo } from 'react'
 import { useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 import {
@@ -11,6 +11,10 @@ const DEFAULT_VIEW_DIRECTION = new THREE.Vector3(1, 0.75, 1).normalize()
 const FIT_MARGIN = 1.35
 const _binBox = new THREE.Box3()
 const _placement = new THREE.Vector3()
+const _fitOffset = new THREE.Vector3()
+const _center = new THREE.Vector3()
+const _size = new THREE.Vector3()
+const _worldBox = new THREE.Box3()
 
 function getModelWorldBox(geometry, rotation, positionOffset, binPreview) {
   const base = resolveModelPlacement(geometry, rotation, binPreview)
@@ -25,10 +29,10 @@ function getModelWorldBox(geometry, rotation, positionOffset, binPreview) {
 function getBinWorldBox(widthMm, depthMm, heightMm) {
   _binBox.min.set(-widthMm / 2, 0, -depthMm / 2)
   _binBox.max.set(widthMm / 2, heightMm, depthMm / 2)
-  return _binBox.clone()
+  return _binBox
 }
 
-export default function FitCameraToModel({
+function FitCameraToModel({
   geometry,
   autoOrientation,
   userRotation,
@@ -46,38 +50,36 @@ export default function FitCameraToModel({
     }
 
     const rotation = getCombinedRotation(autoOrientation, userRotation)
-    let box = getModelWorldBox(
-      geometry,
-      rotation,
-      positionOffset,
-      binPreview,
+    _worldBox.copy(
+      getModelWorldBox(geometry, rotation, positionOffset, binPreview),
     )
 
     if (binPreview?.visible) {
-      const binBox = getBinWorldBox(
-        binPreview.widthMm,
-        binPreview.depthMm,
-        binPreview.heightMm,
+      _worldBox.union(
+        getBinWorldBox(
+          binPreview.widthMm,
+          binPreview.depthMm,
+          binPreview.heightMm,
+        ),
       )
-      box = box.union(binBox)
     }
 
-    const center = new THREE.Vector3()
-    const size = new THREE.Vector3()
-    box.getCenter(center)
-    box.getSize(size)
+    _worldBox.getCenter(_center)
+    _worldBox.getSize(_size)
 
-    const radius = Math.max(size.x, size.y, size.z) * 0.5
+    const radius = Math.max(_size.x, _size.y, _size.z) * 0.5
     const safeRadius =
       Number.isFinite(radius) && radius > 0 ? radius : 1
     const verticalFov = (camera.fov * Math.PI) / 180
     const distance =
       (safeRadius / Math.sin(verticalFov / 2)) * FIT_MARGIN
 
-    controls.target.copy(center)
+    controls.target.copy(_center)
     camera.position
-      .copy(center)
-      .add(DEFAULT_VIEW_DIRECTION.clone().multiplyScalar(distance))
+      .copy(_center)
+      .add(
+        _fitOffset.copy(DEFAULT_VIEW_DIRECTION).multiplyScalar(distance),
+      )
 
     camera.near = Math.max(0.01, distance / 200)
     camera.far = Math.max(200, distance * 25)
@@ -103,3 +105,5 @@ export default function FitCameraToModel({
 
   return null
 }
+
+export default memo(FitCameraToModel)

@@ -1,3 +1,4 @@
+import { memo, useCallback } from 'react'
 import { Canvas } from '@react-three/fiber'
 import { OrbitControls } from '@react-three/drei'
 import SlicerGrid from './SlicerGrid.jsx'
@@ -9,7 +10,7 @@ import GridfinityBinPreview, {
 
 const WORKSPACE_BG = '#18191c'
 
-export default function Scene3D({
+function Scene3D({
   modelView,
   positionOffset,
   binPreview,
@@ -20,17 +21,19 @@ export default function Scene3D({
   onSelectModelTransform,
   onDeselectModelTransform,
 }) {
+  const handlePointerMissed = useCallback(() => {
+    if (modelView) {
+      onDeselectModelTransform?.()
+    }
+  }, [modelView, onDeselectModelTransform])
+
   return (
     <Canvas
       className="workspace__canvas"
       camera={{ position: [4, 3.5, 4], fov: 45, near: 0.1, far: 200 }}
       gl={{ antialias: true }}
       dpr={[1, 2]}
-      onPointerMissed={() => {
-        if (modelView) {
-          onDeselectModelTransform?.()
-        }
-      }}
+      onPointerMissed={handlePointerMissed}
     >
       <color attach="background" args={[WORKSPACE_BG]} />
       <ambientLight intensity={0.35} />
@@ -93,3 +96,5 @@ export default function Scene3D({
     </Canvas>
   )
 }
+
+export default memo(Scene3D)

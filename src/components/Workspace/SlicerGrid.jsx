@@ -1,17 +1,49 @@
-import { useEffect, useMemo } from 'react'
+import { memo, useEffect, useMemo } from 'react'
 import * as THREE from 'three'
 import { GRIDFINITY_UNIT_MM } from '../../lib/gridfinity/recommendGridSize.js'
 
-/** Half-extent of build plate (mm); ~8 Gridfinity units from center. */
-const PLATE_HALF_MM = GRIDFINITY_UNIT_MM * 8
+/** Half-extent of build plate (mm); ~6 Gridfinity units from center. */
+const PLATE_HALF_MM = GRIDFINITY_UNIT_MM * 6
 const PLATE_THICKNESS_MM = 1.2
 const MINOR_STEP_MM = 7
 const GRID_LIFT_MM = 0.08
 
-const PLATE_COLOR = '#14161b'
-const MINOR_COLOR = '#2c2f38'
-const MAJOR_COLOR = '#3d4350'
-const AXIS_COLOR = '#5c6578'
+const PLATE_MATERIAL = new THREE.MeshStandardMaterial({
+  color: '#14161b',
+  metalness: 0.06,
+  roughness: 0.92,
+  side: THREE.DoubleSide,
+  transparent: true,
+  opacity: 0.38,
+  depthWrite: false,
+})
+
+const MINOR_LINE_MATERIAL = new THREE.LineBasicMaterial({
+  color: '#2c2f38',
+  transparent: true,
+  opacity: 0.32,
+  depthWrite: false,
+})
+
+const MAJOR_LINE_MATERIAL = new THREE.LineBasicMaterial({
+  color: '#3d4350',
+  transparent: true,
+  opacity: 0.48,
+  depthWrite: false,
+})
+
+const AXIS_LINE_MATERIAL = new THREE.LineBasicMaterial({
+  color: '#5c6578',
+  transparent: true,
+  opacity: 0.55,
+  depthWrite: false,
+})
+
+const PLATE_GEOMETRY = new THREE.BoxGeometry(
+  PLATE_HALF_MM * 2,
+  PLATE_THICKNESS_MM,
+  PLATE_HALF_MM * 2,
+)
 
 function noopRaycast() {}
 
@@ -37,17 +69,21 @@ function buildParallelLines(halfExtent, step, y, axis) {
     }
   }
 
-  return new Float32Array(points)
+  return points
 }
 
 function buildAxisLines(halfExtent, y) {
   const points = []
   appendLine(points, -halfExtent, y, 0, halfExtent, y, 0)
   appendLine(points, 0, y, -halfExtent, 0, y, halfExtent)
-  return new Float32Array(points)
+  return points
 }
 
-function GridLines({ positions, color, opacity = 1 }) {
+function concatLinePoints(...chunks) {
+  return new Float32Array(chunks.flat())
+}
+
+function useLineGeometry(positions) {
   const geometry = useMemo(() => {
     const geo = new THREE.BufferGeometry()
     geo.setAttribute('position', new THREE.BufferAttribute(positions, 3))
@@ -58,15 +94,13 @@ function GridLines({ positions, color, opacity = 1 }) {
     return () => geometry.dispose()
   }, [geometry])
 
+  return geometry
+}
+
+function BatchedGridLines({ positions, material }) {
+  const geometry = useLineGeometry(positions)
   return (
-    <lineSegments geometry={geometry} raycast={noopRaycast} renderOrder={0}>
-      <lineBasicMaterial
-        color={color}
-        transparent={opacity < 1}
-        opacity={opacity}
-        depthWrite={false}
-      />
-    </lineSegments>
+    <lineSegments geometry={geometry} material={material} raycast={noopRaycast} />
   )
 }
 
@@ -74,52 +108,40 @@ function GridLines({ positions, color, opacity = 1 }) {
  * Slicer-style build plate: solid bed + 7 mm minor / 42 mm major grid at world origin.
  * Visual only; does not receive pointer hits (TransformControls pass through).
  */
-export default function SlicerGrid() {
+function SlicerGrid() {
   const y = GRID_LIFT_MM
 
-  const minorPositions = useMemo(
-    () => buildParallelLines(PLATE_HALF_MM, MINOR_STEP_MM, y, 'x'),
+  const minorPositions = useMemo(() => {
+    const xLines = buildParallelLines(PLATE_HALF_MM, MINOR_STEP_MM, y, 'x')
+    const zLines = buildParallelLines(PLATE_HALF_MM, MINOR_STEP_MM, y, 'z')
+    return concatLinePoints(xLines, zLines)
+  }, [y])
+
+  const majorPositions = useMemo(() => {
+    const xLines = buildParallelLines(PLATE_HALF_MM, GRIDFINITY_UNIT_MM, y, 'x')
+    const zLines = buildParallelLines(PLATE_HALF_MM, GRIDFINITY_UNIT_MM, y, 'z')
+    return concatLinePoints(xLines, zLines)
+  }, [y])
+
+  const axisPositions = useMemo(
+    () => new Float32Array(buildAxisLines(PLATE_HALF_MM, y)),
     [y],
   )
-  const minorPositionsZ = useMemo(
-    () => buildParallelLines(PLATE_HALF_MM, MINOR_STEP_MM, y, 'z'),
-    [y],
-  )
-  const majorPositions = useMemo(
-    () => buildParallelLines(PLATE_HALF_MM, GRIDFINITY_UNIT_MM, y, 'x'),
-    [y],
-  )
-  const majorPositionsZ = useMemo(
-    () => buildParallelLines(PLATE_HALF_MM, GRIDFINITY_UNIT_MM, y, 'z'),
-    [y],
-  )
-  const axisPositions = useMemo(() => buildAxisLines(PLATE_HALF_MM, y), [y])
 
   return (
     <group name="slicer-build-plate">
       <mesh
         position={[0, -PLATE_THICKNESS_MM / 2, 0]}
+        geometry={PLATE_GEOMETRY}
+        material={PLATE_MATERIAL}
         receiveShadow
         raycast={noopRaycast}
-      >
-        <boxGeometry
-          args={[PLATE_HALF_MM * 2, PLATE_THICKNESS_MM, PLATE_HALF_MM * 2]}
-        />
-        <meshStandardMaterial
-          color={PLATE_COLOR}
-          metalness={0.06}
-          roughness={0.92}
-          side={THREE.DoubleSide}
-          transparent
-          opacity={0.38}
-          depthWrite={false}
-        />
-      </mesh>
-      <GridLines positions={minorPositions} color={MINOR_COLOR} opacity={0.32} />
-      <GridLines positions={minorPositionsZ} color={MINOR_COLOR} opacity={0.32} />
-      <GridLines positions={majorPositions} color={MAJOR_COLOR} opacity={0.48} />
-      <GridLines positions={majorPositionsZ} color={MAJOR_COLOR} opacity={0.48} />
-      <GridLines positions={axisPositions} color={AXIS_COLOR} opacity={0.55} />
+      />
+      <BatchedGridLines positions={minorPositions} material={MINOR_LINE_MATERIAL} />
+      <BatchedGridLines positions={majorPositions} material={MAJOR_LINE_MATERIAL} />
+      <BatchedGridLines positions={axisPositions} material={AXIS_LINE_MATERIAL} />
     </group>
   )
 }
+
+export default memo(SlicerGrid)

@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import GridfinityBasePreview from './gridfinityPreview/GridfinityBasePreview.jsx'
 import GridfinityInsertSolidPreview from './gridfinityPreview/GridfinityInsertSolidPreview.jsx'
 import { PREVIEW_WALL_THICKNESS_MM } from '../../lib/gridfinity/previewBinLayout.js'
@@ -16,7 +17,7 @@ export function buildGridfinityPreviewKey(gridX, gridY, wallHeightMm) {
   return `${gridX}x${gridY}-w${wallHeightMm.toFixed(2)}`
 }
 
-export default function GridfinityBinPreview({
+function GridfinityBinPreview({
   gridX,
   gridY,
   widthMm,
@@ -43,3 +44,5 @@ export default function GridfinityBinPreview({
     </group>
   )
 }
+
+export default memo(GridfinityBinPreview)

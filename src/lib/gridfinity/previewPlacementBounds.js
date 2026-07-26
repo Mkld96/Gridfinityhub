@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { buildClearanceShellGeometry } from './buildClearanceShellGeometry.js'
+import { getClearanceShellGeometry } from './buildClearanceShellGeometry.js'
 import { PREVIEW_WALL_THICKNESS_MM } from './previewBinLayout.js'
 import { computeWorldBoundingBox } from '../modelOrientation/transformMath.js'
 import { getContentGroupPivotOffset } from '../modelOrientation/pivotPlacement.js'
@@ -31,7 +31,7 @@ export function computeWorldXZExtentsMm(
   let maxZ = modelBox.max.z
 
   if (clearanceMm > 0 && geometry) {
-    const shell = buildClearanceShellGeometry(geometry, clearanceMm)
+    const shell = getClearanceShellGeometry(geometry, clearanceMm)
     if (shell) {
       const pivotOffset = getContentGroupPivotOffset(geometry, quaternion)
       const positions = shell.attributes.position
@@ -45,11 +45,52 @@ export function computeWorldXZExtentsMm(
         minZ = Math.min(minZ, _vertex.z)
         maxZ = Math.max(maxZ, _vertex.z)
       }
-      shell.dispose()
     }
   }
 
   return { minX, maxX, minZ, maxZ }
+}
+
+/**
+ * Offset limits for X/Z clamp at auto-centered placement (stable during horizontal drags).
+ */
+export function getHorizontalOffsetClampLimits({
+  geometry,
+  quaternion,
+  basePosition,
+  binPreview,
+  previewClearanceMm = 0,
+}) {
+  if (!binPreview?.visible || !geometry || !quaternion || !basePosition) {
+    return null
+  }
+
+  const { halfWidthMm, halfDepthMm } = getPreviewInnerHalfExtentsMm(binPreview)
+  const extents0 = computeWorldXZExtentsMm(
+    geometry,
+    quaternion,
+    basePosition,
+    previewClearanceMm,
+  )
+
+  return {
+    minOffsetX: -halfWidthMm - extents0.minX,
+    maxOffsetX: halfWidthMm - extents0.maxX,
+    minOffsetZ: -halfDepthMm - extents0.minZ,
+    maxOffsetZ: halfDepthMm - extents0.maxZ,
+  }
+}
+
+function clampOffsetToLimits(offset, limits) {
+  if (!limits) {
+    return offset
+  }
+
+  return {
+    x: Math.min(limits.maxOffsetX, Math.max(limits.minOffsetX, offset.x)),
+    y: 0,
+    z: Math.min(limits.maxOffsetZ, Math.max(limits.minOffsetZ, offset.z)),
+  }
 }
 
 /**
@@ -71,27 +112,17 @@ export function clampHorizontalPositionOffset(
     z: Number.isFinite(offset.z) ? offset.z : 0,
   }
 
-  if (!binPreview?.visible || !geometry || !quaternion || !basePosition) {
+  const limits = getHorizontalOffsetClampLimits({
+    geometry,
+    quaternion,
+    basePosition,
+    binPreview,
+    previewClearanceMm,
+  })
+
+  if (!limits) {
     return safeOffset
   }
 
-  const { halfWidthMm, halfDepthMm } = getPreviewInnerHalfExtentsMm(binPreview)
-  const worldAtAutoCenter = basePosition.clone()
-  const extents0 = computeWorldXZExtentsMm(
-    geometry,
-    quaternion,
-    worldAtAutoCenter,
-    previewClearanceMm,
-  )
-
-  const minOffsetX = -halfWidthMm - extents0.minX
-  const maxOffsetX = halfWidthMm - extents0.maxX
-  const minOffsetZ = -halfDepthMm - extents0.minZ
-  const maxOffsetZ = halfDepthMm - extents0.maxZ
-
-  return {
-    x: Math.min(maxOffsetX, Math.max(minOffsetX, safeOffset.x)),
-    y: 0,
-    z: Math.min(maxOffsetZ, Math.max(minOffsetZ, safeOffset.z)),
-  }
+  return clampOffsetToLimits(safeOffset, limits)
 }

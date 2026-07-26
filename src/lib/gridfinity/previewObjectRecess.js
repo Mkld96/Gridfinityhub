@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { buildClearanceShellGeometry } from './buildClearanceShellGeometry.js'
+import { getClearanceShellGeometry } from './buildClearanceShellGeometry.js'
 
 /** Fraction of oriented object height recessed below the bin top opening (MVP default). */
 export const PREVIEW_OBJECT_RECESS_RATIO = 0.4
@@ -46,7 +46,7 @@ export function computeClearanceShellMinRotatedY(
     return null
   }
 
-  const shell = buildClearanceShellGeometry(geometry, clearanceMm)
+  const shell = getClearanceShellGeometry(geometry, clearanceMm)
   if (!shell) {
     return null
   }
@@ -61,8 +61,6 @@ export function computeClearanceShellMinRotatedY(
       minY = _vertex.y
     }
   }
-
-  shell.dispose()
 
   return Number.isFinite(minY) ? minY : null
 }

@@ -5,6 +5,7 @@ import {
   useMemo,
   useRef,
   useState,
+  memo,
 } from 'react'
 import { TransformControls } from '@react-three/drei'
 import { useThree } from '@react-three/fiber'
@@ -13,14 +14,14 @@ import PreviewClearanceOutline from './PreviewClearanceOutline.jsx'
 import { getCombinedRotation } from '../../lib/modelOrientation/modelView.js'
 import { disposeMeshMaterial } from '../../lib/modelOrientation/disposeModelResources.js'
 import { resolveModelPlacement } from '../../lib/modelOrientation/resolveModelPlacement.js'
-import { clampHorizontalPositionOffset } from '../../lib/gridfinity/previewPlacementBounds.js'
+import { clampHorizontalPositionOffset, getHorizontalOffsetClampLimits } from '../../lib/gridfinity/previewPlacementBounds.js'
 import { getContentGroupPivotOffset } from '../../lib/modelOrientation/pivotPlacement.js'
 import { clampPreviewObjectRecessMm } from '../../lib/gridfinity/previewObjectRecess.js'
 import {
   computePlacementGroupYFromRecessMm,
 } from '../../lib/gridfinity/centerInBin.js'
 
-export default function UploadedModel({
+function UploadedModel({
   modelId,
   geometry,
   autoOrientation,
@@ -120,7 +121,7 @@ export default function UploadedModel({
   )
 
   useLayoutEffect(() => {
-    if (dragSessionRef.current?.axis === 'Y') {
+    if (dragSessionRef.current) {
       return
     }
 
@@ -135,99 +136,140 @@ export default function UploadedModel({
     )
   }, [displayPlacementPosition])
 
-  const syncHorizontalFromControls = useCallback(() => {
-    const group = placementGroupRef.current
-    if (!group || !onHorizontalOffsetChange) {
-      return
-    }
+  const syncHorizontalFromControls = useCallback(
+    (commitToReact = true) => {
+      const group = placementGroupRef.current
+      if (!group) {
+        return
+      }
 
-    const base = basePlacementRef.current
-    group.position.y = base.y
+      const base = basePlacementRef.current
+      group.position.y = base.y
 
-    const nextOffset = clampHorizontalPositionOffset(
-      {
-        x: group.position.x - base.x,
-        y: 0,
-        z: group.position.z - base.z,
-      },
-      {
+      const nextOffset = (() => {
+        const raw = {
+          x: group.position.x - base.x,
+          y: 0,
+          z: group.position.z - base.z,
+        }
+        const limits = dragSessionRef.current?.horizontalClampLimits
+        if (!commitToReact && limits) {
+          return {
+            x: Math.min(
+              limits.maxOffsetX,
+              Math.max(limits.minOffsetX, raw.x),
+            ),
+            y: 0,
+            z: Math.min(
+              limits.maxOffsetZ,
+              Math.max(limits.minOffsetZ, raw.z),
+            ),
+          }
+        }
+        return clampHorizontalPositionOffset(raw, {
+          geometry,
+          quaternion: rotation,
+          basePosition,
+          binPreview,
+          previewClearanceMm,
+        })
+      })()
+
+      group.position.set(
+        base.x + nextOffset.x,
+        base.y,
+        base.z + nextOffset.z,
+      )
+
+      if (commitToReact && onHorizontalOffsetChange) {
+        onHorizontalOffsetChange(nextOffset)
+      }
+    },
+    [
+      geometry,
+      rotation,
+      basePosition,
+      binPreview,
+      previewClearanceMm,
+      onHorizontalOffsetChange,
+    ],
+  )
+
+  const syncVerticalRecessFromControls = useCallback(
+    (commitToReact = true) => {
+      const group = placementGroupRef.current
+      const session = dragSessionRef.current
+      if (
+        !group ||
+        !session ||
+        session.axis !== 'Y' ||
+        !binPlacementOptions ||
+        !recessClampOptions
+      ) {
+        return
+      }
+
+      const deltaY = group.position.y - session.startY
+      const nextRecessMm = clampPreviewObjectRecessMm(
+        session.startRecessMm - deltaY,
+        recessClampOptions,
+      )
+      const placementY = computePlacementGroupYFromRecessMm(
         geometry,
-        quaternion: rotation,
-        basePosition,
-        binPreview,
-        previewClearanceMm,
-      },
-    )
+        rotation,
+        binPlacementOptions,
+        nextRecessMm,
+      )
 
-    group.position.set(
-      base.x + nextOffset.x,
-      base.y,
-      base.z + nextOffset.z,
-    )
+      group.position.set(session.startX, placementY, session.startZ)
 
-    onHorizontalOffsetChange(nextOffset)
-  }, [
-    geometry,
-    rotation,
-    basePosition,
-    binPreview,
-    previewClearanceMm,
-    onHorizontalOffsetChange,
-  ])
-
-  const syncVerticalRecessFromControls = useCallback(() => {
-    const group = placementGroupRef.current
-    const session = dragSessionRef.current
-    if (
-      !group ||
-      !session ||
-      session.axis !== 'Y' ||
-      !binPlacementOptions ||
-      !recessClampOptions ||
-      !onPreviewObjectRecessChange
-    ) {
-      return
-    }
-
-    const deltaY = group.position.y - session.startY
-    const nextRecessMm = clampPreviewObjectRecessMm(
-      session.startRecessMm - deltaY,
-      recessClampOptions,
-    )
-    const placementY = computePlacementGroupYFromRecessMm(
+      if (
+        commitToReact &&
+        onPreviewObjectRecessChange &&
+        Math.abs(nextRecessMm - (binPreview.objectRecessMm ?? 0)) >= 0.001
+      ) {
+        onPreviewObjectRecessChange(nextRecessMm)
+      }
+    },
+    [
       geometry,
       rotation,
       binPlacementOptions,
-      nextRecessMm,
-    )
+      recessClampOptions,
+      binPreview?.objectRecessMm,
+      onPreviewObjectRecessChange,
+    ],
+  )
 
-    group.position.set(session.startX, placementY, session.startZ)
-
-    if (
-      Math.abs(nextRecessMm - (binPreview.objectRecessMm ?? 0)) >= 0.001
-    ) {
-      onPreviewObjectRecessChange(nextRecessMm)
+  const commitTransformDrag = useCallback(() => {
+    const session = dragSessionRef.current
+    if (!session) {
+      return
     }
-  }, [
-    geometry,
-    rotation,
-    binPlacementOptions,
-    recessClampOptions,
-    binPreview?.objectRecessMm,
-    onPreviewObjectRecessChange,
-  ])
+
+    if (session.axis === 'Y') {
+      syncVerticalRecessFromControls(true)
+      return
+    }
+
+    if (session.axis === 'X' || session.axis === 'Z') {
+      syncHorizontalFromControls(true)
+    }
+  }, [syncHorizontalFromControls, syncVerticalRecessFromControls])
 
   const handleTransformObjectChange = useCallback(() => {
-    const session = dragSessionRef.current
-    const axis = session?.axis ?? transformControlsRef.current?.axis
+    if (!dragSessionRef.current) {
+      return
+    }
 
+    const axis = dragSessionRef.current.axis
     if (axis === 'Y') {
-      syncVerticalRecessFromControls()
+      syncVerticalRecessFromControls(false)
       return
     }
 
     if (axis === 'X' || axis === 'Z') {
-      syncHorizontalFromControls()
+      syncHorizontalFromControls(false)
     }
   }, [syncHorizontalFromControls, syncVerticalRecessFromControls])
 
@@ -251,10 +293,23 @@ export default function UploadedModel({
           startOffsetX: offset.x ?? 0,
           startOffsetZ: offset.z ?? 0,
           startRecessMm: binPreview?.objectRecessMm ?? 0,
+          horizontalClampLimits:
+            transformControls.axis === 'X' || transformControls.axis === 'Z'
+              ? getHorizontalOffsetClampLimits({
+                  geometry,
+                  quaternion: rotation,
+                  basePosition: basePlacementRef.current,
+                  binPreview,
+                  previewClearanceMm,
+                })
+              : null,
         }
         return
       }
 
+      if (!event.value) {
+        commitTransformDrag()
+      }
       dragSessionRef.current = null
     }
 
@@ -262,7 +317,16 @@ export default function UploadedModel({
     return () => {
       transformControls.removeEventListener('dragging-changed', onDraggingChanged)
     }
-  }, [orbitControls, transformTarget, binPreview?.objectRecessMm])
+  }, [
+    orbitControls,
+    transformTarget,
+    binPreview?.objectRecessMm,
+    commitTransformDrag,
+    geometry,
+    rotation,
+    binPreview,
+    previewClearanceMm,
+  ])
 
   const handleModelPointerDown = useCallback(
     (event) => {
@@ -311,3 +375,5 @@ export default function UploadedModel({
     </>
   )
 }
+
+export default memo(UploadedModel)

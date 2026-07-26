@@ -54,7 +54,6 @@ function App() {
     setPositionOffset(ZERO_OFFSET)
     setBinPreviewActive(false)
     setPreviewReadyForModelId(modelId)
-    setModelTransformSelected(true)
     setCameraFitRevision((key) => key + 1)
   }, [])
 
@@ -67,10 +66,8 @@ function App() {
   }, [])
 
   useEffect(() => {
-    if (!modelView) {
-      setModelTransformSelected(false)
-    }
-  }, [modelView])
+    setModelTransformSelected(false)
+  }, [modelView?.modelId])
 
   useEffect(() => {
     const previous = ownedModelResourcesRef.current
