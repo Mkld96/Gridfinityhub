@@ -4,9 +4,12 @@ import { GRIDFINITY_UNIT_MM } from '../../lib/gridfinity/recommendGridSize.js'
 
 /** Half-extent of build plate (mm); ~6 Gridfinity units from center. */
 const PLATE_HALF_MM = GRIDFINITY_UNIT_MM * 6
+/** Build plate top sits below world y=0 so bin/boolean bottoms at y=0 do not z-fight. */
+const PLATE_TOP_BELOW_ORIGIN_MM = 0.2
+/** Grid lines sit above y=0, not on the model/build origin plane. */
+const GRID_LIFT_MM = 0.35
 const PLATE_THICKNESS_MM = 1.2
 const MINOR_STEP_MM = 7
-const GRID_LIFT_MM = 0.08
 
 const PLATE_MATERIAL = new THREE.MeshStandardMaterial({
   color: '#14161b',
@@ -131,7 +134,11 @@ function SlicerGrid() {
   return (
     <group name="slicer-build-plate">
       <mesh
-        position={[0, -PLATE_THICKNESS_MM / 2, 0]}
+        position={[
+          0,
+          -PLATE_TOP_BELOW_ORIGIN_MM - PLATE_THICKNESS_MM / 2,
+          0,
+        ]}
         geometry={PLATE_GEOMETRY}
         material={PLATE_MATERIAL}
         receiveShadow

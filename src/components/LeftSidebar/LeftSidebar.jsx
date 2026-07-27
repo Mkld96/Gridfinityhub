@@ -1,6 +1,7 @@
 import UploadStlButton from './UploadStlButton.jsx'
 import ModelPlacementControls from './ModelPlacementControls.jsx'
 import GridfinitySettings from './GridfinitySettings.jsx'
+import CutoutTestControls from './CutoutTestControls.jsx'
 import '../sidebar-shared.css'
 
 export default function LeftSidebar({
@@ -17,6 +18,13 @@ export default function LeftSidebar({
   onResetPreviewObjectRecess,
   onResetPreviewClearance,
   onUseRecommendedGridSize,
+  cutoutTestLoading,
+  cutoutTestError,
+  cutoutTestInfo,
+  cutoutTestHasResult,
+  showBooleanCutoutResult,
+  onGenerateCutoutTest,
+  onToggleBooleanCutoutView,
 }) {
   return (
     <aside className="sidebar sidebar--left" aria-label="Tools">
@@ -49,6 +57,19 @@ export default function LeftSidebar({
             onResetPreviewObjectRecess={onResetPreviewObjectRecess}
             onResetPreviewClearance={onResetPreviewClearance}
             onUseRecommendedGridSize={onUseRecommendedGridSize}
+          />
+        </section>
+        <section className="sidebar__section">
+          <h3 className="sidebar__section-title">Cutout test (POC)</h3>
+          <CutoutTestControls
+            disabled={!hasModel}
+            loading={cutoutTestLoading}
+            hasResult={cutoutTestHasResult}
+            showBooleanResult={showBooleanCutoutResult}
+            errorMessage={cutoutTestError}
+            infoMessage={cutoutTestInfo}
+            onGenerate={onGenerateCutoutTest}
+            onToggleView={onToggleBooleanCutoutView}
           />
         </section>
       </div>

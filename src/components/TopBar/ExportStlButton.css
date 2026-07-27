@@ -1,0 +1,48 @@
+.export-stl {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  max-width: 280px;
+}
+
+.export-stl__button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 16px;
+  border-radius: 6px;
+  border: 1px solid rgba(59, 130, 246, 0.55);
+  background: var(--color-accent);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.export-stl__button:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.export-stl__button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  filter: none;
+}
+
+.export-stl__feedback {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.35;
+  text-align: right;
+  color: var(--color-text-dim);
+}
+
+.export-stl__feedback--success {
+  color: #86efac;
+}
+
+.export-stl__feedback--error {
+  color: #fca5a5;
+}

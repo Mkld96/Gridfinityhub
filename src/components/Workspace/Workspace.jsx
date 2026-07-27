@@ -18,6 +18,8 @@ export default function Workspace({
   modelTransformSelected,
   onSelectModelTransform,
   onDeselectModelTransform,
+  showBooleanCutoutResult,
+  booleanCutoutRenderGeometry,
 }) {
   const showClearanceLegend =
     modelView != null &&
@@ -37,6 +39,8 @@ export default function Workspace({
           modelTransformSelected={modelTransformSelected}
           onSelectModelTransform={onSelectModelTransform}
           onDeselectModelTransform={onDeselectModelTransform}
+          showBooleanCutoutResult={showBooleanCutoutResult}
+          booleanCutoutRenderGeometry={booleanCutoutRenderGeometry}
         />
         {showClearanceLegend ? <WorkspacePreviewLegend /> : null}
         {!modelView ? (

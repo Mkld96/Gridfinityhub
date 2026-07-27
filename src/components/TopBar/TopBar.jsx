@@ -1,4 +1,4 @@
-import PlaceholderAction from '../ui/PlaceholderAction.jsx'
+import ExportStlButton from './ExportStlButton.jsx'
 import './TopBar.css'
 
 function GridfinityMark() {
@@ -18,7 +18,14 @@ function GridfinityMark() {
   )
 }
 
-export default function TopBar() {
+export default function TopBar({
+  exportDisabled,
+  exportLoading,
+  exportLabel,
+  exportFeedback,
+  exportFeedbackTone,
+  onExportStl,
+}) {
   return (
     <header className="top-bar">
       <div className="top-bar__brand">
@@ -26,7 +33,14 @@ export default function TopBar() {
         <span className="top-bar__name">GridfinityHub</span>
       </div>
       <div className="top-bar__actions">
-        <PlaceholderAction variant="primary">Export STL</PlaceholderAction>
+        <ExportStlButton
+          disabled={exportDisabled}
+          loading={exportLoading}
+          label={exportLabel}
+          onClick={onExportStl}
+          feedback={exportFeedback}
+          feedbackTone={exportFeedbackTone}
+        />
       </div>
     </header>
   )

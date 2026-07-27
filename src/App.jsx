@@ -24,6 +24,16 @@ import {
 } from './lib/gridfinity/gridfinitySettingsState.js'
 import { clampGridCellCount } from './lib/gridfinity/gridCellCount.js'
 import { disposeOwnedModelViewResources } from './lib/modelOrientation/disposeModelResources.js'
+import {
+  disposeBooleanCutoutGeometryPair,
+} from './lib/booleanCutout/manifoldToThreeGeometry.js'
+import { runBooleanCutoutJob } from './lib/booleanCutout/runBooleanCutoutJob.js'
+import { formatBooleanCutoutFailure } from './lib/booleanCutout/formatBooleanCutoutFailure.js'
+import {
+  buildBooleanCutoutGenerationFingerprint,
+  isBooleanCutoutResultStale,
+} from './lib/booleanCutout/booleanCutoutGenerationFingerprint.js'
+import { exportBooleanCutoutStl } from './lib/booleanCutout/exportBooleanCutoutStl.js'
 import './App.css'
 
 const ZERO_OFFSET = { x: 0, y: 0, z: 0 }
@@ -39,8 +49,21 @@ function App() {
   /** When set, matches modelView.modelId and shows the post-upload preview-ready modal. */
   const [previewReadyForModelId, setPreviewReadyForModelId] = useState(null)
   const [modelTransformSelected, setModelTransformSelected] = useState(false)
+  const [booleanCutoutRenderGeometry, setBooleanCutoutRenderGeometry] =
+    useState(null)
+  const [booleanCutoutLoading, setBooleanCutoutLoading] = useState(false)
+  const [booleanCutoutError, setBooleanCutoutError] = useState(null)
+  const [booleanCutoutInfo, setBooleanCutoutInfo] = useState(null)
+  const [showBooleanCutoutResult, setShowBooleanCutoutResult] = useState(false)
+  const [booleanCutoutLastGenerationOk, setBooleanCutoutLastGenerationOk] =
+    useState(false)
+  const [exportFeedback, setExportFeedback] = useState(null)
+  const [exportFeedbackTone, setExportFeedbackTone] = useState('info')
   const loadedModelIdRef = useRef(null)
   const ownedModelResourcesRef = useRef(null)
+  const booleanCutoutAuthoritativeRef = useRef(null)
+  const booleanCutoutRenderGeometryRef = useRef(null)
+  const booleanCutoutFingerprintRef = useRef(null)
 
   const handleStlLoaded = useCallback((loadResult) => {
     const modelId = createModelId()
@@ -67,6 +90,20 @@ function App() {
 
   useEffect(() => {
     setModelTransformSelected(false)
+    disposeBooleanCutoutGeometryPair({
+      authoritativeGeometry: booleanCutoutAuthoritativeRef.current,
+      renderGeometry: booleanCutoutRenderGeometryRef.current,
+    })
+    booleanCutoutAuthoritativeRef.current = null
+    booleanCutoutRenderGeometryRef.current = null
+    setBooleanCutoutRenderGeometry(null)
+    setBooleanCutoutLoading(false)
+    setBooleanCutoutError(null)
+    setBooleanCutoutInfo(null)
+    setShowBooleanCutoutResult(false)
+    setBooleanCutoutLastGenerationOk(false)
+    booleanCutoutFingerprintRef.current = null
+    setExportFeedback(null)
   }, [modelView?.modelId])
 
   useEffect(() => {
@@ -103,6 +140,49 @@ function App() {
       mergeGridfinitySettingsFromModelView(previous, modelView),
     )
   }, [modelView, modelView?.viewRevision])
+
+  const booleanCutoutGenerationFingerprint = useMemo(() => {
+    if (!modelView) {
+      return null
+    }
+    return buildBooleanCutoutGenerationFingerprint({
+      modelId: modelView.modelId,
+      viewRevision: modelView.viewRevision,
+      positionOffset,
+      gridfinitySettings,
+    })
+  }, [
+    modelView?.modelId,
+    modelView?.viewRevision,
+    positionOffset.x,
+    positionOffset.z,
+    gridfinitySettings.gridX,
+    gridfinitySettings.gridY,
+    gridfinitySettings.previewClearanceMm,
+    gridfinitySettings.previewWallHeightMm,
+    gridfinitySettings.previewObjectRecessMm,
+  ])
+
+  const booleanCutoutResultIsStale = useMemo(() => {
+    if (!booleanCutoutRenderGeometry || !booleanCutoutLastGenerationOk) {
+      return false
+    }
+    return isBooleanCutoutResultStale(
+      booleanCutoutFingerprintRef.current,
+      booleanCutoutGenerationFingerprint,
+    )
+  }, [
+    booleanCutoutRenderGeometry,
+    booleanCutoutLastGenerationOk,
+    booleanCutoutGenerationFingerprint,
+  ])
+
+  useEffect(() => {
+    if (booleanCutoutResultIsStale) {
+      setExportFeedback('Regenerate cutout before exporting.')
+      setExportFeedbackTone('error')
+    }
+  }, [booleanCutoutResultIsStale])
 
   const binPreview = useMemo(() => {
     if (
@@ -322,6 +402,115 @@ function App() {
     setPreviewReadyForModelId(null)
   }, [])
 
+  const handleGenerateCutoutTest = useCallback(async () => {
+    if (!modelView || booleanCutoutLoading) {
+      return
+    }
+
+    setBooleanCutoutLoading(true)
+    setBooleanCutoutError(null)
+    setBooleanCutoutInfo(null)
+    setExportFeedback(null)
+
+    try {
+      const { authoritativeGeometry, renderGeometry, repairNotice } =
+        await runBooleanCutoutJob({
+        modelView,
+        gridfinitySettings,
+        positionOffset,
+        binPreview,
+      })
+
+      disposeBooleanCutoutGeometryPair({
+        authoritativeGeometry: booleanCutoutAuthoritativeRef.current,
+        renderGeometry: booleanCutoutRenderGeometryRef.current,
+      })
+      booleanCutoutAuthoritativeRef.current = authoritativeGeometry
+      booleanCutoutRenderGeometryRef.current = renderGeometry
+      setBooleanCutoutRenderGeometry(renderGeometry)
+      setShowBooleanCutoutResult(true)
+      setBooleanCutoutInfo(repairNotice)
+      setBooleanCutoutLastGenerationOk(true)
+      booleanCutoutFingerprintRef.current = booleanCutoutGenerationFingerprint
+      setExportFeedback(null)
+    } catch (error) {
+      setBooleanCutoutInfo(null)
+      setBooleanCutoutLastGenerationOk(false)
+      setBooleanCutoutError(formatBooleanCutoutFailure(error, error.diagnostics))
+    } finally {
+      setBooleanCutoutLoading(false)
+    }
+  }, [
+    modelView,
+    gridfinitySettings,
+    positionOffset,
+    binPreview,
+    booleanCutoutLoading,
+    booleanCutoutGenerationFingerprint,
+  ])
+
+  const handleExportStl = useCallback(() => {
+    if (!modelView || !booleanCutoutAuthoritativeRef.current) {
+      return
+    }
+
+    if (booleanCutoutLoading) {
+      return
+    }
+
+    if (!booleanCutoutLastGenerationOk) {
+      setExportFeedback('Generate a cutout before exporting.')
+      setExportFeedbackTone('error')
+      return
+    }
+
+    if (
+      isBooleanCutoutResultStale(
+        booleanCutoutFingerprintRef.current,
+        booleanCutoutGenerationFingerprint,
+      )
+    ) {
+      setExportFeedback('Regenerate cutout before exporting.')
+      setExportFeedbackTone('error')
+      return
+    }
+
+    try {
+      const { filename } = exportBooleanCutoutStl({
+        authoritativeGeometry: booleanCutoutAuthoritativeRef.current,
+        sourceFileName: modelView.sourceFileName,
+        gridX: gridfinitySettings.gridX,
+        gridY: gridfinitySettings.gridY,
+      })
+      setExportFeedback(`Download started: ${filename}`)
+      setExportFeedbackTone('success')
+    } catch (error) {
+      setExportFeedback(
+        error instanceof Error ? error.message : 'Export failed.',
+      )
+      setExportFeedbackTone('error')
+    }
+  }, [
+    modelView,
+    booleanCutoutLoading,
+    booleanCutoutLastGenerationOk,
+    booleanCutoutGenerationFingerprint,
+    gridfinitySettings.gridX,
+    gridfinitySettings.gridY,
+  ])
+
+  const exportStlDisabled =
+    !modelView ||
+    !booleanCutoutAuthoritativeRef.current ||
+    booleanCutoutLoading ||
+    !booleanCutoutLastGenerationOk
+
+  const exportStlLabel = booleanCutoutLoading ? 'Generating...' : 'Export STL'
+
+  const handleToggleBooleanCutoutView = useCallback((visible) => {
+    setShowBooleanCutoutResult(visible)
+  }, [])
+
   const showPreviewReadyModal =
     modelView !== null &&
     previewReadyForModelId !== null &&
@@ -336,7 +525,14 @@ function App() {
 
   return (
     <div className="app-shell">
-      <TopBar />
+      <TopBar
+        exportDisabled={exportStlDisabled}
+        exportLoading={booleanCutoutLoading}
+        exportLabel={exportStlLabel}
+        exportFeedback={exportFeedback}
+        exportFeedbackTone={exportFeedbackTone}
+        onExportStl={handleExportStl}
+      />
       <div className="app-body">
         <LeftSidebar
           onStlLoaded={handleStlLoaded}
@@ -352,6 +548,13 @@ function App() {
           onResetPreviewObjectRecess={handleResetPreviewObjectRecess}
           onResetPreviewClearance={handleResetPreviewClearance}
           onUseRecommendedGridSize={handleUseRecommendedGridSize}
+          cutoutTestLoading={booleanCutoutLoading}
+          cutoutTestError={booleanCutoutError}
+          cutoutTestInfo={booleanCutoutInfo}
+          cutoutTestHasResult={booleanCutoutRenderGeometry != null}
+          showBooleanCutoutResult={showBooleanCutoutResult}
+          onGenerateCutoutTest={handleGenerateCutoutTest}
+          onToggleBooleanCutoutView={handleToggleBooleanCutoutView}
         />
         <Workspace
           modelView={modelView}
@@ -367,6 +570,8 @@ function App() {
           modelTransformSelected={modelTransformSelected}
           onSelectModelTransform={handleSelectModelTransform}
           onDeselectModelTransform={handleDeselectModelTransform}
+          showBooleanCutoutResult={showBooleanCutoutResult}
+          booleanCutoutRenderGeometry={booleanCutoutRenderGeometry}
         />
         <RightSidebar
           hasModel={modelView !== null}

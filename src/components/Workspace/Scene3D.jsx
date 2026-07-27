@@ -7,6 +7,7 @@ import FitCameraToModel from './FitCameraToModel.jsx'
 import GridfinityBinPreview, {
   buildGridfinityPreviewKey,
 } from './GridfinityBinPreview.jsx'
+import BooleanCutoutMesh from './BooleanCutoutMesh.jsx'
 
 const WORKSPACE_BG = '#18191c'
 
@@ -20,7 +21,10 @@ function Scene3D({
   modelTransformSelected,
   onSelectModelTransform,
   onDeselectModelTransform,
+  showBooleanCutoutResult = false,
+  booleanCutoutRenderGeometry = null,
 }) {
+  const showNormalPreview = !showBooleanCutoutResult
   const handlePointerMissed = useCallback(() => {
     if (modelView) {
       onDeselectModelTransform?.()
@@ -39,10 +43,10 @@ function Scene3D({
       <ambientLight intensity={0.35} />
       <hemisphereLight args={['#8b8fa3', '#1a1b1e', 0.4]} />
       <directionalLight position={[6, 10, 4]} intensity={1} />
-      <SlicerGrid />
+      {!showBooleanCutoutResult ? <SlicerGrid /> : null}
       {modelView ? (
         <>
-          {binPreview?.visible ? (
+          {showNormalPreview && binPreview?.visible ? (
             <GridfinityBinPreview
               key={buildGridfinityPreviewKey(
                 binPreview.gridX,
@@ -58,20 +62,25 @@ function Scene3D({
               lipHeightMm={binPreview.lipHeightMm}
             />
           ) : null}
-          <UploadedModel
-            key={`model-${modelView.modelId}`}
-            modelId={modelView.modelId}
-            geometry={modelView.geometry}
-            autoOrientation={modelView.autoOrientation}
-            userRotation={modelView.userRotation}
-            positionOffset={positionOffset}
-            binPreview={binPreview}
-            previewClearanceMm={binPreview?.previewClearanceMm ?? 0}
-            onHorizontalOffsetChange={onHorizontalOffsetChange}
-            onPreviewObjectRecessChange={onPreviewObjectRecessChange}
-            transformSelected={modelTransformSelected}
-            onSelectTransform={onSelectModelTransform}
-          />
+          {showNormalPreview ? (
+            <UploadedModel
+              key={`model-${modelView.modelId}`}
+              modelId={modelView.modelId}
+              geometry={modelView.geometry}
+              autoOrientation={modelView.autoOrientation}
+              userRotation={modelView.userRotation}
+              positionOffset={positionOffset}
+              binPreview={binPreview}
+              previewClearanceMm={binPreview?.previewClearanceMm ?? 0}
+              onHorizontalOffsetChange={onHorizontalOffsetChange}
+              onPreviewObjectRecessChange={onPreviewObjectRecessChange}
+              transformSelected={modelTransformSelected}
+              onSelectTransform={onSelectModelTransform}
+            />
+          ) : null}
+          {showBooleanCutoutResult && booleanCutoutRenderGeometry ? (
+            <BooleanCutoutMesh geometry={booleanCutoutRenderGeometry} />
+          ) : null}
           <FitCameraToModel
             key={`camera-${modelView.modelId}`}
             geometry={modelView.geometry}
