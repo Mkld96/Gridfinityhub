@@ -2,6 +2,7 @@ import UploadStlButton from './UploadStlButton.jsx'
 import ModelPlacementControls from './ModelPlacementControls.jsx'
 import GridfinitySettings from './GridfinitySettings.jsx'
 import CutoutTestControls from './CutoutTestControls.jsx'
+import DevUndersideStyleControls from './DevUndersideStyleControls.jsx'
 import '../sidebar-shared.css'
 
 export default function LeftSidebar({
@@ -25,6 +26,17 @@ export default function LeftSidebar({
   showBooleanCutoutResult,
   onGenerateCutoutTest,
   onToggleBooleanCutoutView,
+  devUndersideStyle,
+  onDevUndersideStyleChange,
+  devExteriorFootprintProfile,
+  onDevExteriorFootprintProfileChange,
+  devUndersideHeightScale,
+  onDevUndersideHeightScaleChange,
+  devUndersideVerticalDistribution,
+  onDevUndersideVerticalDistributionChange,
+  devSlopeInsetPerSide,
+  onDevSlopeInsetPerSideChange,
+  devUndersideFlushDiagnostics,
 }) {
   return (
     <aside className="sidebar sidebar--left" aria-label="Tools">
@@ -71,6 +83,24 @@ export default function LeftSidebar({
             onGenerate={onGenerateCutoutTest}
             onToggleView={onToggleBooleanCutoutView}
           />
+          {import.meta.env.DEV ? (
+            <DevUndersideStyleControls
+              value={devUndersideStyle}
+              disabled={!hasModel || cutoutTestLoading}
+              onChange={onDevUndersideStyleChange}
+              exteriorFootprintProfile={devExteriorFootprintProfile}
+              onExteriorFootprintProfileChange={onDevExteriorFootprintProfileChange}
+              undersideHeightScale={devUndersideHeightScale}
+              onUndersideHeightScaleChange={onDevUndersideHeightScaleChange}
+              undersideVerticalDistribution={devUndersideVerticalDistribution}
+              onUndersideVerticalDistributionChange={
+                onDevUndersideVerticalDistributionChange
+              }
+              slopeInsetPerSide={devSlopeInsetPerSide}
+              onSlopeInsetPerSideChange={onDevSlopeInsetPerSideChange}
+              flushDiagnostics={devUndersideFlushDiagnostics}
+            />
+          ) : null}
         </section>
       </div>
     </aside>

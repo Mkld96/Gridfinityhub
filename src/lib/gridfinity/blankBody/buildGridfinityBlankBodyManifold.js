@@ -8,9 +8,26 @@ import {
   computeHiddenConnectorSlabBounds,
   connectorSlabBelowInteriorFloor,
 } from './buildUndersideConnectorSlab.js'
+import {
+  assertUndersideFlushDiagnostics,
+  buildUndersideFlushBodyTransitionManifold,
+  computeBodyExteriorTargets,
+  computeFlushBodyTransitionBounds,
+  computeNominalBodyExteriorTargets,
+  computePerSideInsets,
+  describeUndersideSideProfile,
+  measureUndersideConnectionCrossSections,
+  measureUndersideFlushDiagnostics,
+} from './undersideFlushDiagnostics.js'
+import { GRIDFINITY_LEGACY_PROTOTYPE_FOOT_PROFILE, computePrototypeVisibleHeightMm } from './dev/prototypeFootProfile.js'
+import {
+  computeUndersideVerticalLayout,
+  resolveUndersideHeightScale,
+} from './undersideHeightScale.js'
+import { resolveExteriorFootprintProfile } from './binExteriorFootprint.js'
 import { buildGridfinityInsertBodyManifold } from './buildGridfinityInsertBodyManifold.js'
 import { collectGridfinityTopLipManifolds } from './buildGridfinityTopLipManifold.js'
-import { GRIDFINITY_UNDERSIDE_PROFILE } from './undersideProfileParams.js'
+import { GRIDFINITY_UNDERSIDE_PROFILE, resolveUndersideStyle } from './undersideProfileParams.js'
 import {
   formatBounds,
   getManifoldBounds,
@@ -23,6 +40,7 @@ import {
 import {
   assertManifoldValid,
   measureManifoldSolidIntersection,
+  repairManifoldMeshDuplicates,
   sumMeshTriangleCounts,
   unionManifoldPair,
   unionManifoldParts,
@@ -70,10 +88,39 @@ function assertSolidIntersection(measure, context, boundsSummary) {
  *   (mainBody ∪ (cellFeet ∪ hiddenConnector)) ∪ topLip
  */
 export function buildGridfinityBlankBodyWithDiagnostics(wasm, params) {
-  const { gridX, gridY, baseHeightMm, widthMm, depthMm } = params
-  const floorY = baseHeightMm
+  const {
+    gridX,
+    gridY,
+    baseHeightMm,
+    widthMm,
+    depthMm,
+    wallHeightMm,
+    exteriorFootprintProfile,
+    undersideHeightScale,
+    undersideVerticalDistribution,
+    slopeInsetPerSide,
+  } = params
+  const undersideStyle = resolveUndersideStyle(params.undersideStyle)
+  const heightScale = resolveUndersideHeightScale(undersideHeightScale, undersideStyle)
+  const verticalLayout = computeUndersideVerticalLayout({
+    baseHeightMm,
+    wallHeightMm,
+    heightScale,
+    gridUnitMm: GRIDFINITY_UNIT_MM,
+    widthMm,
+    depthMm,
+    verticalDistribution: undersideVerticalDistribution,
+    slopeInsetPerSide,
+    undersideStyle,
+  })
+  const effectiveBaseHeightMm = verticalLayout.effectiveBaseHeightMm
+  const floorY = effectiveBaseHeightMm
 
-  const insertBody = buildGridfinityInsertBodyManifold(wasm, params)
+  const insertBody = buildGridfinityInsertBodyManifold(wasm, {
+    ...params,
+    baseHeightMm: effectiveBaseHeightMm,
+    exteriorFootprintProfile,
+  })
   const bodyBoundsBeforeUnion = getManifoldBounds(insertBody)
   const mainBodyComponentCount = countManifoldComponents(insertBody)
 
@@ -84,6 +131,9 @@ export function buildGridfinityBlankBodyWithDiagnostics(wasm, params) {
       centerZ: z,
       gridUnitMm: GRIDFINITY_UNIT_MM,
       connectionMinY: bodyBoundsBeforeUnion.minY,
+      undersideStyle,
+      footProfile:
+        undersideStyle === 'detailed' ? verticalLayout.footProfile : undefined,
     }),
   )
 
@@ -115,12 +165,63 @@ export function buildGridfinityBlankBodyWithDiagnostics(wasm, params) {
 
   const baseBoundsBeforeUnion = getManifoldBounds(undersideBase)
 
+  const maxVisibleFootY = Math.max(...footMetas.map((meta) => meta.visibleMaxY))
+  const referenceVisibleUpperWidthMm =
+    footMetas[0]?.visibleUpperWidthMm ??
+    footMetas[0]?.prototypeMeta?.visibleUpperWidthMm ??
+    null
+
+  let undersideWithFlush = undersideBase
+  let flushTransition = null
+  let flushBounds = null
+  let flushTransitionBounds = null
+  let feetToFlushIntersection = null
+
+  if (undersideStyle === 'detailed') {
+    flushTransitionBounds = computeFlushBodyTransitionBounds({
+      visibleTopY: maxVisibleFootY,
+      bodyMinY: bodyBoundsBeforeUnion.minY,
+      flushTransitionTopOverlapMm: verticalLayout.flushTransitionTopOverlapMm,
+      footUnionOverlapMm: verticalLayout.footProfile.regionUnionOverlapMm,
+    })
+
+    flushTransition = buildUndersideFlushBodyTransitionManifold(wasm, {
+      bodyBounds: bodyBoundsBeforeUnion,
+      feetBounds: baseBoundsBeforeUnion,
+      transitionBounds: flushTransitionBounds,
+      exteriorFootprintProfile,
+      widthMm,
+      depthMm,
+      collarHeightMm: verticalLayout.collarHeightMm,
+    })
+    assertManifoldValid(wasm, flushTransition, 'Underside flush body transition')
+    flushBounds = getManifoldBounds(flushTransition)
+
+    const preUnionInsets = computePerSideInsets(flushBounds, bodyBoundsBeforeUnion)
+    console.info('[Gridfinity underside pre-union insets]', {
+      bodyBounds: bodyBoundsBeforeUnion,
+      upperConnectionBounds: flushBounds,
+      perSideInsets: preUnionInsets,
+      bodyTargets: computeBodyExteriorTargets(bodyBoundsBeforeUnion),
+    })
+
+    feetToFlushIntersection = measureManifoldSolidIntersection(
+      wasm,
+      undersideBase,
+      flushTransition,
+      'cellFeet ∩ flushTransition',
+    )
+
+    undersideWithFlush = unionManifoldPair(wasm, undersideBase, flushTransition)
+    assertManifoldValid(wasm, undersideWithFlush, 'cellFeet ∪ flushTransition')
+  }
+
+  const undersideBoundsBeforeConnector = getManifoldBounds(undersideWithFlush)
+
   const slabBounds = computeHiddenConnectorSlabBounds({
     floorY,
     bodyMinY: bodyBoundsBeforeUnion.minY,
   })
-
-  const maxVisibleFootY = Math.max(...footMetas.map((meta) => meta.visibleMaxY))
 
   if (maxVisibleFootY > slabBounds.minY + 0.05) {
     throw new Error(
@@ -128,10 +229,16 @@ export function buildGridfinityBlankBodyWithDiagnostics(wasm, params) {
     )
   }
 
+  const bodyExterior = computeNominalBodyExteriorTargets(widthMm, depthMm)
+
   const connectorSlab = buildUndersideConnectorSlabManifold(wasm, {
-    widthMm,
-    depthMm,
+    widthMm: bodyExterior.targetWidthMm,
+    depthMm: bodyExterior.targetDepthMm,
     slabBounds,
+    centerX: bodyExterior.targetCenterX,
+    centerZ: bodyExterior.targetCenterZ,
+    roundedFootprint: undersideStyle === 'detailed',
+    exteriorFootprintProfile,
   })
   assertManifoldValid(wasm, connectorSlab, 'Hidden underside connector slab')
 
@@ -141,16 +248,30 @@ export function buildGridfinityBlankBodyWithDiagnostics(wasm, params) {
   const boundsSummary = [
     `mainBody ${formatBounds(bodyBoundsBeforeUnion)}`,
     `cellFeet ${formatBounds(baseBoundsBeforeUnion)}`,
+    undersideStyle === 'detailed'
+      ? `flushTransition ${formatBounds(flushBounds)}`
+      : null,
+    `undersideBeforeConnector ${formatBounds(undersideBoundsBeforeConnector)}`,
     `connector ${formatBounds(connectorBounds)}`,
     `connectorY=[${slabBounds.minY.toFixed(3)}, ${slabBounds.maxY.toFixed(3)}]`,
     `footCount=${footPlacement.generatedFootCount}`,
-  ].join('; ')
+  ]
+    .filter(Boolean)
+    .join('; ')
+
+  if (feetToFlushIntersection) {
+    assertSolidIntersection(
+      feetToFlushIntersection,
+      'cellFeet ∩ flushTransition',
+      boundsSummary,
+    )
+  }
 
   const baseConnectorIntersection = measureManifoldSolidIntersection(
     wasm,
-    undersideBase,
+    undersideWithFlush,
     connectorSlab,
-    'cellFeet ∩ connectorSlab',
+    'underside ∩ connectorSlab',
   )
 
   const bodyConnectorIntersection = measureManifoldSolidIntersection(
@@ -160,22 +281,29 @@ export function buildGridfinityBlankBodyWithDiagnostics(wasm, params) {
     'mainBody ∩ connectorSlab',
   )
 
+  let undersideFlush = null
+
   console.info('[Gridfinity blank pre-union bounds]', {
     gridX,
     gridY,
+    undersideStyle,
     mainBodyBounds: formatBounds(bodyBoundsBeforeUnion),
     cellFeetBounds: formatBounds(baseBoundsBeforeUnion),
+    flushTransitionBounds: flushBounds ? formatBounds(flushBounds) : null,
+    undersideBoundsBeforeConnector: formatBounds(undersideBoundsBeforeConnector),
     connectorBounds: formatBounds(connectorBounds),
     connectorMinY: slabBounds.minY,
     connectorMaxY: slabBounds.maxY,
+    feetToFlushIntersection,
     baseConnectorIntersection,
     bodyConnectorIntersection,
+    undersideFlush,
     footPlacement,
   })
 
   assertSolidIntersection(
     baseConnectorIntersection,
-    'cellFeet ∩ connectorSlab',
+    'underside ∩ connectorSlab',
     boundsSummary,
   )
   assertSolidIntersection(
@@ -190,12 +318,12 @@ export function buildGridfinityBlankBodyWithDiagnostics(wasm, params) {
     )
   }
 
-  const connectedUnderside = unionManifoldPair(wasm, undersideBase, connectorSlab)
+  const connectedUnderside = unionManifoldPair(wasm, undersideWithFlush, connectorSlab)
   assertManifoldValid(wasm, connectedUnderside, 'connectedUnderside')
   const connectedUndersideComponentCount = countManifoldComponents(connectedUnderside)
   assertConnectedUnion(
     connectedUnderside,
-    'connectedUnderside (cellFeet ∪ connectorSlab)',
+    'connectedUnderside (underside ∪ connectorSlab)',
     boundsSummary,
   )
 
@@ -212,7 +340,55 @@ export function buildGridfinityBlankBodyWithDiagnostics(wasm, params) {
     boundsSummary,
   )
 
-  const lipParts = collectGridfinityTopLipManifolds(wasm, params)
+  if (undersideStyle === 'detailed' && flushBounds) {
+    const crossSections = measureUndersideConnectionCrossSections(
+      connectedBody.getMesh(),
+      flushTransitionBounds,
+      bodyBoundsBeforeUnion,
+    )
+
+    undersideFlush = measureUndersideFlushDiagnostics({
+      bodyBounds: bodyBoundsBeforeUnion,
+      feetBounds: baseBoundsBeforeUnion,
+      flushBounds,
+      connectorBounds,
+      visibleUpperWidthMm: referenceVisibleUpperWidthMm,
+      exteriorFootprintProfile,
+      crossSectionInsets: crossSections,
+    })
+
+    undersideFlush.crossSections = crossSections
+
+    const nominalBodyMinY = baseHeightMm - GRIDFINITY_UNDERSIDE_PROFILE.bodyUnionOverlapMm
+
+    const legacyTransitionBounds = computeFlushBodyTransitionBounds({
+      visibleTopY: computePrototypeVisibleHeightMm(
+        GRIDFINITY_LEGACY_PROTOTYPE_FOOT_PROFILE,
+      ),
+      bodyMinY: nominalBodyMinY,
+      flushTransitionTopOverlapMm: GRIDFINITY_UNDERSIDE_PROFILE.bodyUnionOverlapMm,
+    })
+
+    undersideFlush.sideProfile = describeUndersideSideProfile({
+      footProfile: verticalLayout.footProfile,
+      transitionBounds: flushTransitionBounds,
+      bodyMinY: bodyBoundsBeforeUnion.minY,
+      collarHeightMm: verticalLayout.collarHeightMm,
+      verticalLayout,
+      legacyFootProfile: GRIDFINITY_LEGACY_PROTOTYPE_FOOT_PROFILE,
+      legacyTransitionBounds,
+    })
+
+    undersideFlush.verticalLayout = verticalLayout
+
+    console.info('[Gridfinity underside flush]', undersideFlush)
+    assertUndersideFlushDiagnostics(undersideFlush)
+  }
+
+  const lipParts = collectGridfinityTopLipManifolds(wasm, {
+    ...params,
+    baseHeightMm: effectiveBaseHeightMm,
+  })
 
   const solidsBeforeFinalUnion = 1 + lipParts.length
   const trianglesBeforeFinalUnion =
@@ -223,15 +399,25 @@ export function buildGridfinityBlankBodyWithDiagnostics(wasm, params) {
   assertManifoldValid(wasm, blank, 'Unified Gridfinity blank')
   assertConnectedUnion(blank, 'Unified Gridfinity blank', boundsSummary)
 
-  const blankMesh = blank.getMesh()
+  const repairedBlank = repairManifoldMeshDuplicates(wasm, blank)
+  assertManifoldValid(wasm, repairedBlank, 'Unified Gridfinity blank (repaired mesh)')
+
+  const blankMesh = repairedBlank.getMesh()
   const blankSummary = summarizeManifoldMesh(blankMesh)
   assertClosedMeshSummary(blankSummary, 'Unified Gridfinity blank')
 
-  const blankBounds = getManifoldBounds(blank)
-  const connectedComponentCount = countManifoldComponents(blank)
+  const blankBounds = getManifoldBounds(repairedBlank)
+  const connectedComponentCount = countManifoldComponents(repairedBlank)
 
   const diagnostics = {
     blankGenerator: 'gridfinity-v2',
+    undersideStyle,
+    undersideHeightScale: heightScale,
+    undersideVerticalDistribution:
+      verticalLayout.verticalDistribution?.id ?? null,
+    slopeInsetPerSideMm: verticalLayout.slopeInsetPerSideMm ?? null,
+    undersideVerticalLayout: verticalLayout,
+    exteriorFootprintProfile: resolveExteriorFootprintProfile(exteriorFootprintProfile),
     baseCellCount: cellCenters.length,
     manifoldSolidsBeforeBaseUnion: cellCenters.length,
     manifoldSolidsBeforeFinalUnion: solidsBeforeFinalUnion,
@@ -248,7 +434,8 @@ export function buildGridfinityBlankBodyWithDiagnostics(wasm, params) {
     connectedUndersideComponentCount,
     mainBodyComponentCount,
     connectedBodyComponentCount,
-    interiorFloorTopY: baseHeightMm,
+    interiorFloorTopY: effectiveBaseHeightMm,
+    nominalInteriorFloorTopY: baseHeightMm,
     mainBodyMinY: bodyBoundsBeforeUnion.minY,
     mainBodyMaxY: bodyBoundsBeforeUnion.maxY,
     baseMinYBeforeUnion: baseBoundsBeforeUnion.minY,
@@ -258,6 +445,8 @@ export function buildGridfinityBlankBodyWithDiagnostics(wasm, params) {
     connectorSlabThicknessMm: slabBounds.thicknessMm,
     baseConnectorIntersectionVolumeMm3: baseConnectorIntersection.volumeMm3,
     bodyConnectorIntersectionVolumeMm3: bodyConnectorIntersection.volumeMm3,
+    feetToFlushIntersectionVolumeMm3: feetToFlushIntersection?.volumeMm3 ?? null,
+    undersideFlush,
     footPlacement,
     blankBounds: formatBounds(blankBounds),
     renderedResultMeshes: 1,
@@ -265,7 +454,22 @@ export function buildGridfinityBlankBodyWithDiagnostics(wasm, params) {
 
   console.info('[Gridfinity blank connection]', diagnostics)
 
-  return { manifold: blank, diagnostics }
+  console.info('[Gridfinity underside validation]', {
+    layout: `${gridX}x${gridY}`,
+    undersideStyle,
+    approvedFootCount: footPlacement.generatedFootCount,
+    feetGroupComponentCount: undersideBaseComponentCountBeforeConnector,
+    feetToFlushIntersectionVolumeMm3: feetToFlushIntersection?.volumeMm3 ?? null,
+    feetToConnectorIntersectionVolumeMm3: baseConnectorIntersection.volumeMm3,
+    connectorToBodyIntersectionVolumeMm3: bodyConnectorIntersection.volumeMm3,
+    flushOk: undersideFlush?.flushOk ?? null,
+    finalComponentCount: connectedComponentCount,
+    boundaryEdgeCount: blankSummary.boundaryEdgeCount,
+    nonManifoldEdgeCount: blankSummary.nonManifoldEdgeCount,
+    triangleCount: blankSummary.triangleCount,
+  })
+
+  return { manifold: repairedBlank, diagnostics }
 }
 
 export function buildGridfinityBlankBodyManifold(wasm, params) {

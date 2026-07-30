@@ -1,0 +1,71 @@
+.dev-underside-style {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed rgba(255, 255, 255, 0.12);
+}
+
+.dev-underside-style__label {
+  margin: 0;
+  font: 600 11px/1.3 system-ui, sans-serif;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.55);
+}
+
+.dev-underside-style__options {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dev-underside-style__option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: 13px/1.35 system-ui, sans-serif;
+  color: rgba(255, 255, 255, 0.88);
+  cursor: pointer;
+}
+
+.dev-underside-style__option input {
+  accent-color: #7eb6ff;
+}
+
+.dev-underside-style__hint {
+  margin: 0;
+  font: 12px/1.4 system-ui, sans-serif;
+  color: rgba(255, 255, 255, 0.45);
+}
+
+.dev-underside-style__diagnostics {
+  width: 100%;
+  padding-top: 8px;
+  border-top: 1px dashed rgba(255, 255, 255, 0.12);
+}
+
+.dev-underside-style__diagnostics-title {
+  margin: 0 0 6px;
+  font: 600 11px/1.3 system-ui, sans-serif;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.55);
+}
+
+.dev-underside-style__diagnostics-list {
+  margin: 0;
+}
+
+.dev-underside-style__diagnostics-list dt {
+  margin: 6px 0 2px;
+  font: 600 10px/1.2 system-ui, sans-serif;
+  color: rgba(255, 255, 255, 0.45);
+}
+
+.dev-underside-style__diagnostics-list dd {
+  margin: 0;
+  font: 12px/1.35 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: rgba(255, 255, 255, 0.82);
+}

@@ -1,4 +1,8 @@
 import { GRIDFINITY_UNDERSIDE_PROFILE } from './undersideProfileParams.js'
+import {
+  extrudeExteriorFootprintAlongY,
+  resolveExteriorFootprintProfile,
+} from './binExteriorFootprint.js'
 import { createAxisAlignedBox } from './manifoldBox.js'
 
 const FLOOR_EPSILON_MM = 0.001
@@ -30,16 +34,38 @@ export function computeHiddenConnectorSlabBounds({
 
 export function buildUndersideConnectorSlabManifold(
   wasm,
-  { widthMm, depthMm, slabBounds },
+  {
+    widthMm,
+    depthMm,
+    slabBounds,
+    centerX = 0,
+    centerZ = 0,
+    roundedFootprint = false,
+    exteriorFootprintProfile,
+    segmentsPerQuadrant,
+  },
 ) {
+  if (roundedFootprint) {
+    return extrudeExteriorFootprintAlongY(wasm, {
+      widthMm,
+      depthMm,
+      profile: resolveExteriorFootprintProfile(exteriorFootprintProfile),
+      segmentsPerQuadrant,
+      heightMm: slabBounds.thicknessMm,
+      yBase: slabBounds.minY,
+      centerX,
+      centerZ,
+    })
+  }
+
   return createAxisAlignedBox(
     wasm,
     widthMm,
     slabBounds.thicknessMm,
     depthMm,
-    0,
+    centerX,
     slabBounds.centerY,
-    0,
+    centerZ,
   )
 }
 

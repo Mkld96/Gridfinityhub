@@ -40,9 +40,10 @@ export function createPrototypeRoundedGridfinityFoot(
     gridUnitMm,
     connectionMinY,
     includeNeck = true,
+    profile: profileOverride,
   },
 ) {
-  const profile = getPrototypeFootProfile(gridUnitMm)
+  const profile = profileOverride ?? getPrototypeFootProfile(gridUnitMm)
   const segmentsPerCorner = profile.segmentsPerCorner
   const overlap = profile.regionUnionOverlapMm
 
@@ -85,32 +86,38 @@ export function createPrototypeRoundedGridfinityFoot(
 
   yCursor += profile.bottomPadHeightMm - overlap
 
-  solids.push(
-    extrudeRoundedSquareAlongY(wasm, {
-      widthMm: stepWidth,
-      heightMm: profile.stepHeightMm,
-      cornerRadiusMm: stepCorner.cornerRadiusMm,
-      segmentsPerCorner,
-      yBase: yCursor,
-    }),
-  )
+  if (profile.stepHeightMm > 0.01) {
+    solids.push(
+      extrudeRoundedSquareAlongY(wasm, {
+        widthMm: stepWidth,
+        heightMm: profile.stepHeightMm,
+        cornerRadiusMm: stepCorner.cornerRadiusMm,
+        segmentsPerCorner,
+        yBase: yCursor,
+      }),
+    )
 
-  yCursor += profile.stepHeightMm - overlap
+    yCursor += profile.stepHeightMm - overlap
+  }
 
-  const slopeScaleTop = visibleUpperWidth / stepWidth
-  solids.push(
-    extrudeRoundedSquareAlongY(wasm, {
-      widthMm: stepWidth,
-      heightMm: profile.slopeHeightMm,
-      cornerRadiusMm: stepCorner.cornerRadiusMm,
-      segmentsPerCorner,
-      yBase: yCursor,
-      scaleTop: slopeScaleTop,
-      loftDivisions: profile.slopeLoftDivisions,
-    }),
-  )
+  if (profile.slopeHeightMm > 0.01) {
+    const slopeScaleTop = visibleUpperWidth / stepWidth
+    solids.push(
+      extrudeRoundedSquareAlongY(wasm, {
+        widthMm: stepWidth,
+        heightMm: profile.slopeHeightMm,
+        cornerRadiusMm: stepCorner.cornerRadiusMm,
+        segmentsPerCorner,
+        yBase: yCursor,
+        scaleTop: slopeScaleTop,
+        loftDivisions: profile.slopeLoftDivisions,
+      }),
+    )
 
-  const visibleTopY = yCursor + profile.slopeHeightMm
+    yCursor += profile.slopeHeightMm
+  }
+
+  const visibleTopY = yCursor
   let neckTopY = visibleTopY
   let neckHeight = 0
 

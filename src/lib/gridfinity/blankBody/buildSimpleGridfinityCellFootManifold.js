@@ -82,6 +82,7 @@ export function createSimpleGridfinityCellFoot(
       neckTopY,
       gridUnitMm,
       extendsOutsideCell: !insideCell,
+      undersideStyle: 'simple',
       cellBounds: { cellMinX, cellMaxX, cellMinZ, cellMaxZ },
       footBounds: { footMinX, footMaxX, footMinZ, footMaxZ },
     },

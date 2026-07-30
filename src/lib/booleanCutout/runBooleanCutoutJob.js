@@ -12,6 +12,11 @@ export function buildBooleanCutoutJobInput({
   gridfinitySettings,
   positionOffset,
   binPreview,
+  devUndersideStyle,
+  devExteriorFootprintProfile,
+  devUndersideHeightScale,
+  devUndersideVerticalDistribution,
+  devSlopeInsetPerSide,
 }) {
   if (!modelView?.geometry) {
     throw new Error('Upload a model before generating a cutout.')
@@ -56,7 +61,13 @@ export function buildBooleanCutoutJobInput({
   )
 
   return {
-    block: buildGridfinityBlankBodyParams(spec),
+    block: buildGridfinityBlankBodyParams(spec, {
+      undersideStyle: devUndersideStyle,
+      exteriorFootprintProfile: devExteriorFootprintProfile,
+      undersideHeightScale: devUndersideHeightScale,
+      undersideVerticalDistribution: devUndersideVerticalDistribution,
+      slopeInsetPerSide: devSlopeInsetPerSide,
+    }),
     cutter,
   }
 }

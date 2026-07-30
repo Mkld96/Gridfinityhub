@@ -53,6 +53,23 @@ export function unionManifoldPair(wasm, a, b) {
   return unionManifoldParts(wasm, [a, b])
 }
 
+/**
+ * Rebuild a manifold from its mesh to drop coplanar duplicate triangles introduced
+ * by boolean union (e.g. squircle body top ∩ rectangular lip seat).
+ */
+export function repairManifoldMeshDuplicates(wasm, manifold) {
+  const mesh = manifold.getMesh()
+  const repaired = wasm.Manifold.ofMesh(mesh)
+  const status = repaired.status?.() ?? 'NoError'
+  if (status !== 'NoError') {
+    repaired.delete?.()
+    return manifold
+  }
+
+  manifold.delete?.()
+  return repaired
+}
+
 export function intersectManifoldPair(wasm, a, b) {
   const { Manifold } = wasm
   return Manifold.intersection([a, b])

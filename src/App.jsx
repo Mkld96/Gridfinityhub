@@ -34,6 +34,9 @@ import {
   isBooleanCutoutResultStale,
 } from './lib/booleanCutout/booleanCutoutGenerationFingerprint.js'
 import { exportBooleanCutoutStl } from './lib/booleanCutout/exportBooleanCutoutStl.js'
+import { DEFAULT_EXTERIOR_FOOTPRINT_PROFILE } from './lib/gridfinity/blankBody/binExteriorFootprint.js'
+import { DEFAULT_UNDERSIDE_HEIGHT_SCALE, DEFAULT_UNDERSIDE_VERTICAL_DISTRIBUTION } from './lib/gridfinity/blankBody/undersideHeightScale.js'
+import { DEFAULT_SLOPE_INSET_PER_SIDE_MM } from './lib/gridfinity/blankBody/undersideSlopeInset.js'
 import './App.css'
 
 const ZERO_OFFSET = { x: 0, y: 0, z: 0 }
@@ -59,6 +62,19 @@ function App() {
     useState(false)
   const [exportFeedback, setExportFeedback] = useState(null)
   const [exportFeedbackTone, setExportFeedbackTone] = useState('info')
+  const [devUndersideStyle, setDevUndersideStyle] = useState('simple')
+  const [devExteriorFootprintProfile, setDevExteriorFootprintProfile] = useState(
+    DEFAULT_EXTERIOR_FOOTPRINT_PROFILE,
+  )
+  const [devUndersideHeightScale, setDevUndersideHeightScale] = useState(
+    DEFAULT_UNDERSIDE_HEIGHT_SCALE,
+  )
+  const [devUndersideVerticalDistribution, setDevUndersideVerticalDistribution] =
+    useState(DEFAULT_UNDERSIDE_VERTICAL_DISTRIBUTION.id)
+  const [devSlopeInsetPerSide, setDevSlopeInsetPerSide] = useState(
+    DEFAULT_SLOPE_INSET_PER_SIDE_MM,
+  )
+  const [devUndersideFlushDiagnostics, setDevUndersideFlushDiagnostics] = useState(null)
   const loadedModelIdRef = useRef(null)
   const ownedModelResourcesRef = useRef(null)
   const booleanCutoutAuthoritativeRef = useRef(null)
@@ -103,6 +119,7 @@ function App() {
     setShowBooleanCutoutResult(false)
     setBooleanCutoutLastGenerationOk(false)
     booleanCutoutFingerprintRef.current = null
+    setDevUndersideFlushDiagnostics(null)
     setExportFeedback(null)
   }, [modelView?.modelId])
 
@@ -150,6 +167,15 @@ function App() {
       viewRevision: modelView.viewRevision,
       positionOffset,
       gridfinitySettings,
+      devUndersideStyle: import.meta.env.DEV ? devUndersideStyle : null,
+      devExteriorFootprintProfile: import.meta.env.DEV
+        ? devExteriorFootprintProfile
+        : null,
+      devUndersideHeightScale: import.meta.env.DEV ? devUndersideHeightScale : null,
+      devUndersideVerticalDistribution: import.meta.env.DEV
+        ? devUndersideVerticalDistribution
+        : null,
+      devSlopeInsetPerSide: import.meta.env.DEV ? devSlopeInsetPerSide : null,
     })
   }, [
     modelView?.modelId,
@@ -161,6 +187,11 @@ function App() {
     gridfinitySettings.previewClearanceMm,
     gridfinitySettings.previewWallHeightMm,
     gridfinitySettings.previewObjectRecessMm,
+    devUndersideStyle,
+    devExteriorFootprintProfile,
+    devUndersideHeightScale,
+    devUndersideVerticalDistribution,
+    devSlopeInsetPerSide,
   ])
 
   const booleanCutoutResultIsStale = useMemo(() => {
@@ -413,12 +444,23 @@ function App() {
     setExportFeedback(null)
 
     try {
-      const { authoritativeGeometry, renderGeometry, repairNotice } =
+      const { authoritativeGeometry, renderGeometry, repairNotice, blankDiagnostics } =
         await runBooleanCutoutJob({
         modelView,
         gridfinitySettings,
         positionOffset,
         binPreview,
+        devUndersideStyle: import.meta.env.DEV ? devUndersideStyle : undefined,
+        devExteriorFootprintProfile: import.meta.env.DEV
+          ? devExteriorFootprintProfile
+          : undefined,
+        devUndersideHeightScale: import.meta.env.DEV
+          ? devUndersideHeightScale
+          : undefined,
+        devUndersideVerticalDistribution: import.meta.env.DEV
+          ? devUndersideVerticalDistribution
+          : undefined,
+        devSlopeInsetPerSide: import.meta.env.DEV ? devSlopeInsetPerSide : undefined,
       })
 
       disposeBooleanCutoutGeometryPair({
@@ -430,11 +472,13 @@ function App() {
       setBooleanCutoutRenderGeometry(renderGeometry)
       setShowBooleanCutoutResult(true)
       setBooleanCutoutInfo(repairNotice)
+      setDevUndersideFlushDiagnostics(blankDiagnostics?.undersideFlush ?? null)
       setBooleanCutoutLastGenerationOk(true)
       booleanCutoutFingerprintRef.current = booleanCutoutGenerationFingerprint
       setExportFeedback(null)
     } catch (error) {
       setBooleanCutoutInfo(null)
+      setDevUndersideFlushDiagnostics(null)
       setBooleanCutoutLastGenerationOk(false)
       setBooleanCutoutError(formatBooleanCutoutFailure(error, error.diagnostics))
     } finally {
@@ -447,6 +491,11 @@ function App() {
     binPreview,
     booleanCutoutLoading,
     booleanCutoutGenerationFingerprint,
+    devUndersideStyle,
+    devExteriorFootprintProfile,
+    devUndersideHeightScale,
+    devUndersideVerticalDistribution,
+    devSlopeInsetPerSide,
   ])
 
   const handleExportStl = useCallback(() => {
@@ -555,6 +604,17 @@ function App() {
           showBooleanCutoutResult={showBooleanCutoutResult}
           onGenerateCutoutTest={handleGenerateCutoutTest}
           onToggleBooleanCutoutView={handleToggleBooleanCutoutView}
+          devUndersideStyle={devUndersideStyle}
+          onDevUndersideStyleChange={setDevUndersideStyle}
+          devExteriorFootprintProfile={devExteriorFootprintProfile}
+          onDevExteriorFootprintProfileChange={setDevExteriorFootprintProfile}
+          devUndersideHeightScale={devUndersideHeightScale}
+          onDevUndersideHeightScaleChange={setDevUndersideHeightScale}
+          devUndersideVerticalDistribution={devUndersideVerticalDistribution}
+          onDevUndersideVerticalDistributionChange={setDevUndersideVerticalDistribution}
+          devSlopeInsetPerSide={devSlopeInsetPerSide}
+          onDevSlopeInsetPerSideChange={setDevSlopeInsetPerSide}
+          devUndersideFlushDiagnostics={devUndersideFlushDiagnostics}
         />
         <Workspace
           modelView={modelView}

@@ -1,11 +1,23 @@
 import { GRIDFINITY_UNIT_MM } from '../recommendGridSize.js'
 
 /**
- * Production underside foot builder.
- * - `'simple'`: one plain positive foot per cell (stable boolean baseline).
- * - `'rounded-profile'`: tiered rounded-square foot (experimental; not wired to production).
+ * Production underside style for the full bin blank body.
+ * - `'simple'`: plain box foot per cell (stable fallback).
+ * - `'detailed'`: approved rounded-square CrossSection foot profile.
  */
-export const GRIDFINITY_UNDERSIDE_PRODUCTION_FOOT = 'simple'
+export const GRIDFINITY_UNDERSIDE_STYLE = 'detailed'
+
+/** @deprecated Use GRIDFINITY_UNDERSIDE_STYLE */
+export const GRIDFINITY_UNDERSIDE_PRODUCTION_FOOT =
+  GRIDFINITY_UNDERSIDE_STYLE === 'simple' ? 'simple' : 'rounded-profile'
+
+export function resolveUndersideStyle(override) {
+  if (override === 'simple' || override === 'detailed') {
+    return override
+  }
+
+  return GRIDFINITY_UNDERSIDE_STYLE
+}
 
 /**
  * Parametric rounded-square Gridfinity foot (one 42 mm cell). No full-bin geometry.
@@ -39,6 +51,8 @@ export const GRIDFINITY_UNDERSIDE_PROFILE = {
   connectorSlabMinThicknessMm: 0.35,
   connectorMinOverlapMm: 0.3,
   bodyUnionOverlapMm: 0.5,
+  /** Upper end of the visible flush slope (≤ bodyUnionOverlapMm). */
+  flushTransitionTopOverlapMm: 0.28,
   forcedBodyOverlapMm: 0.2,
 }
 

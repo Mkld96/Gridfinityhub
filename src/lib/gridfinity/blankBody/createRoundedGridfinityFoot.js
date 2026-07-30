@@ -1,166 +1,62 @@
+import { createPrototypeRoundedGridfinityFoot } from './dev/createPrototypeRoundedGridfinityFoot.js'
 import {
-  getFootProfileForGridUnit,
-  resolveFootOuterSizeMm,
-} from './undersideProfileParams.js'
-import {
-  createAxisAlignedBox,
-  subtractManifold,
-  unionManifoldParts,
-} from './manifoldBox.js'
+  getPrototypeFootProfile,
+  maxPrototypeFootprintWidthMm,
+  resolvePrototypeFootWidths,
+} from './dev/prototypeFootProfile.js'
 
 /**
- * One cell-local rounded-square Gridfinity foot (visible steps + hidden neck).
+ * One cell-local detailed Gridfinity foot (approved prototype profile + hidden neck).
+ * Reuses createPrototypeRoundedGridfinityFoot without copying or altering dimensions.
  */
 export function createRoundedGridfinityFoot(
   wasm,
-  {
+  { centerX, centerZ, gridUnitMm, connectionMinY, footProfile },
+) {
+  const build = createPrototypeRoundedGridfinityFoot(wasm, {
     centerX,
     centerZ,
     gridUnitMm,
     connectionMinY,
-    outerSize: outerSizeOverride,
-    profileLevels: profileLevelsOverride,
-  },
-) {
-  const profile = getFootProfileForGridUnit(gridUnitMm)
-  const outerSize = Math.min(
-    outerSizeOverride ?? resolveFootOuterSizeMm(profile, gridUnitMm),
-    gridUnitMm - profile.cellFootGapMm,
-  )
-  const profileLevels = profileLevelsOverride ?? profile.profileLevels
+    includeNeck: false,
+    profile: footProfile,
+  })
 
-  const overlap = profile.tierVerticalOverlapMm
-  const solids = []
-  let cursorY = 0
-
-  for (const level of profileLevels) {
-    const size = Math.min(level.width, outerSize)
-    const centerY = cursorY + level.height / 2
-    solids.push(
-      softenRoundedSquareSlab(wasm, {
-        size,
-        height: level.height,
-        centerX: 0,
-        centerY,
-        centerZ: 0,
-        cornerChamferSize: level.cornerRadius,
-      }),
-    )
-    cursorY += level.height - overlap
-  }
-
-  const visibleTopY = cursorY + overlap
-  const neckTopY = connectionMinY + profile.forcedBodyOverlapMm
-  const neckHeight = Math.max(0.25, neckTopY - visibleTopY)
-
-  if (neckHeight > 0.01) {
-    solids.push(
-      softenRoundedSquareSlab(wasm, {
-        size: outerSize,
-        height: neckHeight,
-        centerX: 0,
-        centerY: visibleTopY + neckHeight / 2,
-        centerZ: 0,
-        cornerChamferSize: profile.hiddenNeckCornerRadius,
-      }),
-    )
-  }
-
-  let foot = unionManifoldParts(wasm, solids)
-  foot = foot.translate(centerX, 0, centerZ)
-
+  const profile = footProfile ?? getPrototypeFootProfile(gridUnitMm)
+  const widths = resolvePrototypeFootWidths(profile, gridUnitMm)
+  const footprint = maxPrototypeFootprintWidthMm(widths)
   const halfCell = gridUnitMm / 2
-  const halfFoot = outerSize / 2
-  const cellMinX = centerX - halfCell
-  const cellMaxX = centerX + halfCell
-  const cellMinZ = centerZ - halfCell
-  const cellMaxZ = centerZ + halfCell
-  const footMinX = centerX - halfFoot
-  const footMaxX = centerX + halfFoot
-  const footMinZ = centerZ - halfFoot
-  const footMaxZ = centerZ + halfFoot
-
-  const insideCell =
-    footMinX >= cellMinX - 0.02 &&
-    footMaxX <= cellMaxX + 0.02 &&
-    footMinZ >= cellMinZ - 0.02 &&
-    footMaxZ <= cellMaxZ + 0.02
+  const halfFoot = footprint / 2
 
   return {
-    manifold: foot,
+    manifold: build.manifold,
     meta: {
-      centerX,
-      centerZ,
-      outerWidth: outerSize,
-      outerDepth: outerSize,
-      visibleTopY,
-      visibleMaxY: visibleTopY,
-      neckTopY,
-      gridUnitMm,
-      extendsOutsideCell: !insideCell,
-      cellBounds: { cellMinX, cellMaxX, cellMinZ, cellMaxZ },
-      footBounds: { footMinX, footMaxX, footMinZ, footMaxZ },
+      centerX: build.meta.centerX,
+      centerZ: build.meta.centerZ,
+      outerWidth: footprint,
+      outerDepth: footprint,
+      visibleTopY: build.meta.visibleTopY,
+      visibleMaxY: build.meta.visibleTopY,
+      neckTopY: build.meta.neckTopY,
+      visibleUpperWidthMm: build.meta.visibleUpperWidthMm,
+      gridUnitMm: build.meta.gridUnitMm,
+      extendsOutsideCell: build.meta.extendsOutsideCell,
+      undersideStyle: 'detailed',
+      cellBounds: {
+        cellMinX: centerX - halfCell,
+        cellMaxX: centerX + halfCell,
+        cellMinZ: centerZ - halfCell,
+        cellMaxZ: centerZ + halfCell,
+      },
+      footBounds: {
+        footMinX: centerX - halfFoot,
+        footMaxX: centerX + halfFoot,
+        footMinZ: centerZ - halfFoot,
+        footMaxZ: centerZ + halfFoot,
+      },
+      prototypeMeta: build.meta,
     },
   }
-}
-
-function softenRoundedSquareSlab(
-  wasm,
-  { size, height, centerX, centerY, centerZ, cornerChamferSize },
-) {
-  let slab = createAxisAlignedBox(
-    wasm,
-    size,
-    height,
-    size,
-    centerX,
-    centerY,
-    centerZ,
-  )
-
-  const chamferH = Math.min(height, cornerChamferSize * 0.85)
-  if (cornerChamferSize <= 0 || chamferH <= 0.05) {
-    return slab
-  }
-
-  return chamferSlabCorners(wasm, slab, {
-    half: size / 2,
-    centerX,
-    centerY,
-    centerZ,
-    chamferSize: cornerChamferSize,
-    chamferH,
-  })
-}
-
-function chamferSlabCorners(
-  wasm,
-  slab,
-  { half, centerX, centerY, centerZ, chamferSize, chamferH },
-) {
-  const inset = half - chamferSize / 2
-  const corners = [
-    [centerX + inset, centerZ + inset],
-    [centerX + inset, centerZ - inset],
-    [centerX - inset, centerZ + inset],
-    [centerX - inset, centerZ - inset],
-  ]
-
-  let result = slab
-  for (const [x, z] of corners) {
-    const cutter = createAxisAlignedBox(
-      wasm,
-      chamferSize,
-      chamferH + 0.02,
-      chamferSize,
-      x,
-      centerY,
-      z,
-    )
-    result = subtractManifold(result, cutter)
-  }
-
-  return result
 }
 
 export function buildFootPlacementDiagnostics(gridX, gridY, footMetas) {
@@ -176,6 +72,7 @@ export function buildFootPlacementDiagnostics(gridX, gridY, footMetas) {
       outerDepth: meta.outerDepth,
       visibleMaxY: meta.visibleMaxY,
       extendsOutsideCell: meta.extendsOutsideCell,
+      undersideStyle: meta.undersideStyle ?? null,
     })),
     allFeetInsideCells: footMetas.every((meta) => !meta.extendsOutsideCell),
     footCountMatchesGrid: footMetas.length === gridX * gridY,

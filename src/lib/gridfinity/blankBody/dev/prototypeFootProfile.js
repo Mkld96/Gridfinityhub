@@ -28,15 +28,25 @@ export const GRIDFINITY_PROTOTYPE_FOOT_PROFILE = {
   /** Arc subdivisions per 90° corner (min 6 enforced in loop builder). */
   segmentsPerCorner: 8,
 
-  bottomPadHeightMm: 1.25,
-  stepHeightMm: 0.65,
-  slopeHeightMm: 2.6,
+  bottomPadHeightMm: 1.1,
+  /** Short vertical ledge above the pad (Gridfinity step). */
+  stepHeightMm: 0.4,
+  /** Outward expansion lives in the full-bin flush transition, not the cell foot. */
+  slopeHeightMm: 0,
 
   slopeLoftDivisions: 48,
   regionUnionOverlapMm: 0.06,
 
   hiddenNeckCornerRadiusMm: 3.0,
   forcedBodyOverlapMm: 0.2,
+}
+
+/** Pre-simplification foot profile (diagnostics only). */
+export const GRIDFINITY_LEGACY_PROTOTYPE_FOOT_PROFILE = {
+  ...GRIDFINITY_PROTOTYPE_FOOT_PROFILE,
+  bottomPadHeightMm: 1.25,
+  stepHeightMm: 0.65,
+  slopeHeightMm: 2.6,
 }
 
 const WIDTH_EPSILON_MM = 0.02
@@ -130,12 +140,49 @@ export function computePrototypeVisibleHeightMm(
   profile = GRIDFINITY_PROTOTYPE_FOOT_PROFILE,
 ) {
   const overlap = profile.regionUnionOverlapMm
+  const tierHeights = [profile.bottomPadHeightMm]
+  if (profile.stepHeightMm > 0.01) {
+    tierHeights.push(profile.stepHeightMm)
+  }
+  if (profile.slopeHeightMm > 0.01) {
+    tierHeights.push(profile.slopeHeightMm)
+  }
+
   return (
-    profile.bottomPadHeightMm +
-    profile.stepHeightMm +
-    profile.slopeHeightMm -
-    2 * overlap
+    tierHeights.reduce((total, height) => total + height, 0) -
+    overlap * Math.max(0, tierHeights.length - 1)
   )
+}
+
+/** Human-readable side-profile stages for diagnostics (production detailed foot). */
+export function describePrototypeFootSideProfileStages(
+  profile = GRIDFINITY_PROTOTYPE_FOOT_PROFILE,
+) {
+  const stages = [
+    {
+      id: 'bottom-pad',
+      kind: 'vertical',
+      heightMm: profile.bottomPadHeightMm,
+    },
+  ]
+
+  if (profile.stepHeightMm > 0.01) {
+    stages.push({
+      id: 'step',
+      kind: 'vertical',
+      heightMm: profile.stepHeightMm,
+    })
+  }
+
+  if (profile.slopeHeightMm > 0.01) {
+    stages.push({
+      id: 'foot-slope',
+      kind: 'slope',
+      heightMm: profile.slopeHeightMm,
+    })
+  }
+
+  return stages
 }
 
 export function maxPrototypeFootprintWidthMm(resolvedWidths) {
