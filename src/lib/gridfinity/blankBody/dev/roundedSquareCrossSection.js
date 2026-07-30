@@ -73,7 +73,8 @@ export function extrudeRoundedSquareAlongY(
     scale,
     false,
   )
-  solid = solid.rotate([-90, 0, 0])
+  // CrossSection.extrude runs along +Z; +90° X maps +Z → +Y (Manifold docs).
+  solid = solid.rotate([90, 0, 0])
 
   if (yBase !== 0) {
     solid = solid.translate([0, yBase, 0])
