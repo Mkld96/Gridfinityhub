@@ -37,9 +37,12 @@ import { exportBooleanCutoutStl } from './lib/booleanCutout/exportBooleanCutoutS
 import { DEFAULT_EXTERIOR_FOOTPRINT_PROFILE } from './lib/gridfinity/blankBody/binExteriorFootprint.js'
 import { DEFAULT_UNDERSIDE_HEIGHT_SCALE, DEFAULT_UNDERSIDE_VERTICAL_DISTRIBUTION } from './lib/gridfinity/blankBody/undersideHeightScale.js'
 import { DEFAULT_SLOPE_INSET_PER_SIDE_MM } from './lib/gridfinity/blankBody/undersideSlopeInset.js'
+import { isGridfinityDevToolsEnabled } from './lib/gridfinity/gridfinityDevTools.js'
+import { roundMillimetersForDisplay } from './lib/gridfinity/formatMillimeters.js'
 import './App.css'
 
 const ZERO_OFFSET = { x: 0, y: 0, z: 0 }
+const GRIDFINITY_DEV_TOOLS_ENABLED = isGridfinityDevToolsEnabled()
 
 function App() {
   const [modelView, setModelView] = useState(null)
@@ -62,7 +65,7 @@ function App() {
     useState(false)
   const [exportFeedback, setExportFeedback] = useState(null)
   const [exportFeedbackTone, setExportFeedbackTone] = useState('info')
-  const [devUndersideStyle, setDevUndersideStyle] = useState('simple')
+  const [devUndersideStyle, setDevUndersideStyle] = useState('detailed')
   const [devExteriorFootprintProfile, setDevExteriorFootprintProfile] = useState(
     DEFAULT_EXTERIOR_FOOTPRINT_PROFILE,
   )
@@ -167,15 +170,17 @@ function App() {
       viewRevision: modelView.viewRevision,
       positionOffset,
       gridfinitySettings,
-      devUndersideStyle: import.meta.env.DEV ? devUndersideStyle : null,
-      devExteriorFootprintProfile: import.meta.env.DEV
+      devUndersideStyle: GRIDFINITY_DEV_TOOLS_ENABLED ? devUndersideStyle : null,
+      devExteriorFootprintProfile: GRIDFINITY_DEV_TOOLS_ENABLED
         ? devExteriorFootprintProfile
         : null,
-      devUndersideHeightScale: import.meta.env.DEV ? devUndersideHeightScale : null,
-      devUndersideVerticalDistribution: import.meta.env.DEV
+      devUndersideHeightScale: GRIDFINITY_DEV_TOOLS_ENABLED
+        ? devUndersideHeightScale
+        : null,
+      devUndersideVerticalDistribution: GRIDFINITY_DEV_TOOLS_ENABLED
         ? devUndersideVerticalDistribution
         : null,
-      devSlopeInsetPerSide: import.meta.env.DEV ? devSlopeInsetPerSide : null,
+      devSlopeInsetPerSide: GRIDFINITY_DEV_TOOLS_ENABLED ? devSlopeInsetPerSide : null,
     })
   }, [
     modelView?.modelId,
@@ -353,7 +358,9 @@ function App() {
       refreshPreviewPlacementFields(
         {
           ...current,
-          previewWallHeightMm: current.suggestedWallHeightMm,
+          previewWallHeightMm: roundMillimetersForDisplay(
+            current.suggestedWallHeightMm,
+          ),
         },
         modelView,
       ),
@@ -362,9 +369,15 @@ function App() {
 
   const handleResetPreviewObjectRecess = useCallback(() => {
     setGridfinitySettings((current) =>
-      refreshPreviewPlacementFields(current, modelView, {
-        recessMode: 'suggested',
-      }),
+      refreshPreviewPlacementFields(
+        {
+          ...current,
+          previewObjectRecessMm: roundMillimetersForDisplay(
+            current.suggestedObjectRecessMm,
+          ),
+        },
+        modelView,
+      ),
     )
   }, [modelView])
 
@@ -450,17 +463,19 @@ function App() {
         gridfinitySettings,
         positionOffset,
         binPreview,
-        devUndersideStyle: import.meta.env.DEV ? devUndersideStyle : undefined,
-        devExteriorFootprintProfile: import.meta.env.DEV
+        devUndersideStyle: GRIDFINITY_DEV_TOOLS_ENABLED ? devUndersideStyle : undefined,
+        devExteriorFootprintProfile: GRIDFINITY_DEV_TOOLS_ENABLED
           ? devExteriorFootprintProfile
           : undefined,
-        devUndersideHeightScale: import.meta.env.DEV
+        devUndersideHeightScale: GRIDFINITY_DEV_TOOLS_ENABLED
           ? devUndersideHeightScale
           : undefined,
-        devUndersideVerticalDistribution: import.meta.env.DEV
+        devUndersideVerticalDistribution: GRIDFINITY_DEV_TOOLS_ENABLED
           ? devUndersideVerticalDistribution
           : undefined,
-        devSlopeInsetPerSide: import.meta.env.DEV ? devSlopeInsetPerSide : undefined,
+        devSlopeInsetPerSide: GRIDFINITY_DEV_TOOLS_ENABLED
+          ? devSlopeInsetPerSide
+          : undefined,
       })
 
       disposeBooleanCutoutGeometryPair({
@@ -472,7 +487,9 @@ function App() {
       setBooleanCutoutRenderGeometry(renderGeometry)
       setShowBooleanCutoutResult(true)
       setBooleanCutoutInfo(repairNotice)
-      setDevUndersideFlushDiagnostics(blankDiagnostics?.undersideFlush ?? null)
+      setDevUndersideFlushDiagnostics(
+        GRIDFINITY_DEV_TOOLS_ENABLED ? blankDiagnostics?.undersideFlush ?? null : null,
+      )
       setBooleanCutoutLastGenerationOk(true)
       booleanCutoutFingerprintRef.current = booleanCutoutGenerationFingerprint
       setExportFeedback(null)

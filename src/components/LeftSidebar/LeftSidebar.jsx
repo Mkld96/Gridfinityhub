@@ -3,7 +3,10 @@ import ModelPlacementControls from './ModelPlacementControls.jsx'
 import GridfinitySettings from './GridfinitySettings.jsx'
 import CutoutTestControls from './CutoutTestControls.jsx'
 import DevUndersideStyleControls from './DevUndersideStyleControls.jsx'
+import { isGridfinityDevToolsEnabled } from '../../lib/gridfinity/gridfinityDevTools.js'
 import '../sidebar-shared.css'
+
+const showGridfinityDevTools = isGridfinityDevToolsEnabled()
 
 export default function LeftSidebar({
   onStlLoaded,
@@ -83,7 +86,7 @@ export default function LeftSidebar({
             onGenerate={onGenerateCutoutTest}
             onToggleView={onToggleBooleanCutoutView}
           />
-          {import.meta.env.DEV ? (
+          {showGridfinityDevTools ? (
             <DevUndersideStyleControls
               value={devUndersideStyle}
               disabled={!hasModel || cutoutTestLoading}

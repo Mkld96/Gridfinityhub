@@ -4,6 +4,7 @@ import {
   GRID_CELL_MIN,
   commitGridCellDraft,
 } from '../../lib/gridfinity/gridCellCount.js'
+import { formatMillimeters } from '../../lib/gridfinity/formatMillimeters.js'
 import './GridfinitySettings.css'
 
 function clampMm(value, min = 1) {
@@ -195,7 +196,7 @@ export default function GridfinitySettings({
           disabled={disabled}
           onClick={onResetPreviewWallHeight}
         >
-          Suggested {settings.suggestedWallHeightMm} mm
+          Suggested {formatMillimeters(settings.suggestedWallHeightMm)} mm
         </button>
       </div>
 
@@ -224,7 +225,7 @@ export default function GridfinitySettings({
           disabled={disabled}
           onClick={onResetPreviewObjectRecess}
         >
-          Suggested {settings.suggestedObjectRecessMm} mm
+          Suggested {formatMillimeters(settings.suggestedObjectRecessMm)} mm
         </button>
       </div>
 
