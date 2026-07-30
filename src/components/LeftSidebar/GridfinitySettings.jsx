@@ -4,7 +4,7 @@ import {
   GRID_CELL_MIN,
   commitGridCellDraft,
 } from '../../lib/gridfinity/gridCellCount.js'
-import { formatMillimeters } from '../../lib/gridfinity/formatMillimeters.js'
+import { formatMm } from '../../lib/gridfinity/formatMillimeters.js'
 import './GridfinitySettings.css'
 
 function clampMm(value, min = 1) {
@@ -16,7 +16,7 @@ function clampMm(value, min = 1) {
 }
 
 const CLEARANCE_HELP_TEXT =
-  'Extra space around the object. The preview is approximate; precise clearance will be generated during final export.'
+  'Extra space around the object. Clearance is applied during cutout generation and export.'
 
 function ClearanceLabelWithHelp({ disabled }) {
   const helpId = useId()
@@ -30,7 +30,7 @@ function ClearanceLabelWithHelp({ disabled }) {
           type="button"
           className="gridfinity-settings__info-btn"
           disabled={disabled}
-          aria-label="About clearance preview"
+          aria-label="About clearance"
           aria-expanded={helpOpen}
           aria-describedby={helpOpen ? helpId : undefined}
           title={CLEARANCE_HELP_TEXT}
@@ -93,11 +93,14 @@ export default function GridfinitySettings({
   onResetPreviewClearance,
   onUseRecommendedGridSize,
 }) {
-  function update(field, rawValue) {
-    onChange({
-      ...settings,
-      [field]: rawValue,
-    })
+  function update(field, rawValue, { debounceKind = 'default' } = {}) {
+    onChange(
+      {
+        ...settings,
+        [field]: rawValue,
+      },
+      { debounceKind },
+    )
   }
 
   const wallMin = settings.previewWallHeightMinMm ?? 8
@@ -137,7 +140,7 @@ export default function GridfinitySettings({
             label="Grid X"
             committedValue={settings.gridX}
             disabled={disabled}
-            onCommit={(value) => update('gridX', value)}
+            onCommit={(value) => update('gridX', value, { debounceKind: 'discrete' })}
           />
           <span className="gridfinity-settings__grid-sep" aria-hidden>
             ×
@@ -146,7 +149,7 @@ export default function GridfinitySettings({
             label="Grid Y"
             committedValue={settings.gridY}
             disabled={disabled}
-            onCommit={(value) => update('gridY', value)}
+            onCommit={(value) => update('gridY', value, { debounceKind: 'discrete' })}
           />
         </div>
         <p className="gridfinity-settings__helper-text">
@@ -166,7 +169,7 @@ export default function GridfinitySettings({
         <div className="gridfinity-settings__control-header">
           <span className="gridfinity-settings__label">Bin height</span>
           <span className="gridfinity-settings__value">
-            {settings.previewWallHeightMm} mm
+            {formatMm(settings.previewWallHeightMm)} mm
           </span>
         </div>
         <input
@@ -187,6 +190,7 @@ export default function GridfinitySettings({
                   Number.parseFloat(event.target.value) || wallMin,
                 ),
               ),
+              { debounceKind: 'slider' },
             )
           }
         />
@@ -196,7 +200,7 @@ export default function GridfinitySettings({
           disabled={disabled}
           onClick={onResetPreviewWallHeight}
         >
-          Suggested {formatMillimeters(settings.suggestedWallHeightMm)} mm
+          Suggested {formatMm(settings.suggestedWallHeightMm)} mm
         </button>
       </div>
 
@@ -204,7 +208,7 @@ export default function GridfinitySettings({
         <div className="gridfinity-settings__control-header">
           <span className="gridfinity-settings__label">Object recess</span>
           <span className="gridfinity-settings__value">
-            {settings.previewObjectRecessMm} mm
+            {formatMm(settings.previewObjectRecessMm)} mm
           </span>
         </div>
         <input
@@ -216,7 +220,9 @@ export default function GridfinitySettings({
           disabled={disabled || recessMax <= recessMin}
           value={clampRecess(settings.previewObjectRecessMm)}
           onChange={(event) =>
-            update('previewObjectRecessMm', clampRecess(event.target.value))
+            update('previewObjectRecessMm', clampRecess(event.target.value), {
+              debounceKind: 'slider',
+            })
           }
         />
         <button
@@ -225,7 +231,7 @@ export default function GridfinitySettings({
           disabled={disabled}
           onClick={onResetPreviewObjectRecess}
         >
-          Suggested {formatMillimeters(settings.suggestedObjectRecessMm)} mm
+          Suggested {formatMm(settings.suggestedObjectRecessMm)} mm
         </button>
       </div>
 
@@ -233,7 +239,7 @@ export default function GridfinitySettings({
         <div className="gridfinity-settings__control-header">
           <ClearanceLabelWithHelp disabled={disabled} />
           <span className="gridfinity-settings__value">
-            {settings.previewClearanceMm} mm
+            {formatMm(settings.previewClearanceMm)} mm
           </span>
         </div>
         <input
@@ -245,7 +251,9 @@ export default function GridfinitySettings({
           disabled={disabled}
           value={settings.previewClearanceMm}
           onChange={(event) =>
-            update('previewClearanceMm', clampClearance(event.target.value))
+            update('previewClearanceMm', clampClearance(event.target.value), {
+              debounceKind: 'slider',
+            })
           }
         />
         <button
@@ -254,7 +262,7 @@ export default function GridfinitySettings({
           disabled={disabled}
           onClick={onResetPreviewClearance}
         >
-          Suggested {settings.suggestedPreviewClearanceMm} mm
+          Suggested {formatMm(settings.suggestedPreviewClearanceMm)} mm
         </button>
       </div>
 

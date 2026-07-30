@@ -61,7 +61,7 @@ export function getHorizontalOffsetClampLimits({
   binPreview,
   previewClearanceMm = 0,
 }) {
-  if (!binPreview?.visible || !geometry || !quaternion || !basePosition) {
+  if (!binPreview || !geometry || !quaternion || !basePosition) {
     return null
   }
 

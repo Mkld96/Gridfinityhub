@@ -1,6 +1,6 @@
 import './ModelAnalysisStatus.css'
 
-export default function ModelAnalysisStatus({ hasModel, binPreviewActive }) {
+export default function ModelAnalysisStatus({ hasModel }) {
   if (!hasModel) {
     return (
       <p className="model-analysis-status model-analysis-status--idle">
@@ -16,17 +16,6 @@ export default function ModelAnalysisStatus({ hasModel, binPreviewActive }) {
       </li>
       <li className="model-analysis-status__item model-analysis-status__item--ok">
         Measurements and grid suggestion updated
-      </li>
-      <li
-        className={`model-analysis-status__item${
-          binPreviewActive
-            ? ' model-analysis-status__item--ok'
-            : ' model-analysis-status__item--muted'
-        }`}
-      >
-        {binPreviewActive
-          ? 'Bin preview visible in workspace'
-          : 'Bin preview off (visual only)'}
       </li>
     </ul>
   )

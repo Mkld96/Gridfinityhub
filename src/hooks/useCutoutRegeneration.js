@@ -1,0 +1,754 @@
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import {
+  buildBooleanCutoutGenerationFingerprint,
+  isBooleanCutoutResultStale,
+} from '../lib/booleanCutout/booleanCutoutGenerationFingerprint.js'
+import {
+  CUTOUT_REGEN_DEBOUNCE_MS,
+  CUTOUT_REGEN_DISCRETE_DEBOUNCE_MS,
+  CUTOUT_REGEN_SLIDER_DEBOUNCE_MS,
+  CUTOUT_REGEN_TRANSFORM_DEBOUNCE_MS,
+  CutoutLifecycleState,
+} from '../lib/booleanCutout/cutoutRegenerationConstants.js'
+import { CutoutResultCache } from '../lib/booleanCutout/cutoutResultCache.js'
+import { disposeBooleanCutoutGeometryPair } from '../lib/booleanCutout/manifoldToThreeGeometry.js'
+import {
+  cancelActiveBooleanCutout,
+  isBooleanCutoutCancelledError,
+  runBooleanCutoutJob,
+} from '../lib/booleanCutout/runBooleanCutoutJob.js'
+import { clearNormalizedCutterCacheForModel } from '../lib/booleanCutout/normalizedCutterCache.js'
+import { formatBooleanCutoutFailure } from '../lib/booleanCutout/formatBooleanCutoutFailure.js'
+import { exportBooleanCutoutStl } from '../lib/booleanCutout/exportBooleanCutoutStl.js'
+import { validateBooleanCutoutForExport } from '../lib/booleanCutout/validateBooleanCutoutExport.js'
+import {
+  isCameraInteracting,
+  onCameraInteractionEnd,
+} from '../lib/workspace/cameraInteraction.js'
+import {
+  logScheduleCutout,
+  logSkippedDuplicateBooleanRequest,
+  logUploadPerfSummary,
+  perfMark,
+  recordBooleanRequestStarted,
+  recordBooleanRequestSuperseded,
+} from '../lib/performance/uploadCutoutPerf.js'
+
+function buildJobParams({
+  modelView,
+  gridfinitySettings,
+  positionOffset,
+  devUndersideStyle,
+  devExteriorFootprintProfile,
+  devUndersideHeightScale,
+  devUndersideVerticalDistribution,
+  devSlopeInsetPerSide,
+}) {
+  return {
+    modelView,
+    gridfinitySettings,
+    positionOffset,
+    devUndersideStyle,
+    devExteriorFootprintProfile,
+    devUndersideHeightScale,
+    devUndersideVerticalDistribution,
+    devSlopeInsetPerSide,
+  }
+}
+
+/**
+ * Automatic debounced boolean cutout regeneration — latest-request-only, no job queue.
+ */
+export function useCutoutRegeneration({
+  modelView,
+  gridfinitySettings,
+  positionOffset,
+  devUndersideStyle,
+  devExteriorFootprintProfile,
+  devUndersideHeightScale,
+  devUndersideVerticalDistribution,
+  devSlopeInsetPerSide,
+  devToolsEnabled,
+  isInitializingUploadRef,
+}) {
+  const [cutoutState, setCutoutState] = useState(CutoutLifecycleState.PREVIEW)
+  const [booleanCutoutRenderGeometry, setBooleanCutoutRenderGeometry] =
+    useState(null)
+  const [cutoutModelId, setCutoutModelId] = useState(null)
+  const [cutoutError, setCutoutError] = useState(null)
+  const [exportPreparing, setExportPreparing] = useState(false)
+  const [exportFeedback, setExportFeedback] = useState(null)
+  const [exportFeedbackTone, setExportFeedbackTone] = useState('info')
+  const [devUndersideFlushDiagnostics, setDevUndersideFlushDiagnostics] =
+    useState(null)
+
+  const authoritativeRef = useRef(null)
+  const renderGeometryRef = useRef(null)
+  const storedFingerprintRef = useRef(null)
+  const latestRequestIdRef = useRef(0)
+  const activeRequestIdRef = useRef(null)
+  const debounceTimerRef = useRef(null)
+  const cacheRef = useRef(new CutoutResultCache())
+  const modelIdRef = useRef(null)
+  const pendingApplyRef = useRef(null)
+  const debounceMsRef = useRef(CUTOUT_REGEN_DEBOUNCE_MS)
+  const generationFingerprintRef = useRef(null)
+  const pendingFingerprintRef = useRef(null)
+  const activeFingerprintRef = useRef(null)
+  const uploadInitCompletedRef = useRef(false)
+  const prevFingerprintRef = useRef(null)
+
+  const setRegenDebounceKind = useCallback((kind) => {
+    const map = {
+      default: CUTOUT_REGEN_DEBOUNCE_MS,
+      slider: CUTOUT_REGEN_SLIDER_DEBOUNCE_MS,
+      transform: CUTOUT_REGEN_TRANSFORM_DEBOUNCE_MS,
+      discrete: CUTOUT_REGEN_DISCRETE_DEBOUNCE_MS,
+    }
+    debounceMsRef.current = map[kind] ?? CUTOUT_REGEN_DEBOUNCE_MS
+  }, [])
+
+  const generationFingerprint = useMemo(() => {
+    if (!modelView) {
+      return null
+    }
+    return buildBooleanCutoutGenerationFingerprint({
+      modelId: modelView.modelId,
+      viewRevision: modelView.viewRevision,
+      positionOffset,
+      gridfinitySettings,
+      devUndersideStyle: devToolsEnabled ? devUndersideStyle : null,
+      devExteriorFootprintProfile: devToolsEnabled
+        ? devExteriorFootprintProfile
+        : null,
+      devUndersideHeightScale: devToolsEnabled ? devUndersideHeightScale : null,
+      devUndersideVerticalDistribution: devToolsEnabled
+        ? devUndersideVerticalDistribution
+        : null,
+      devSlopeInsetPerSide: devToolsEnabled ? devSlopeInsetPerSide : null,
+    })
+  }, [
+    modelView?.modelId,
+    modelView?.viewRevision,
+    positionOffset.x,
+    positionOffset.z,
+    gridfinitySettings.gridX,
+    gridfinitySettings.gridY,
+    gridfinitySettings.previewClearanceMm,
+    gridfinitySettings.previewWallHeightMm,
+    gridfinitySettings.previewObjectRecessMm,
+    devUndersideStyle,
+    devExteriorFootprintProfile,
+    devUndersideHeightScale,
+    devUndersideVerticalDistribution,
+    devSlopeInsetPerSide,
+    devToolsEnabled,
+  ])
+
+  generationFingerprintRef.current = generationFingerprint
+
+  const hasValidCutoutForModel =
+    booleanCutoutRenderGeometry != null &&
+    cutoutModelId != null &&
+    cutoutModelId === modelView?.modelId
+
+  const isCutoutStale = useMemo(() => {
+    if (!modelView || !generationFingerprint) {
+      return false
+    }
+    if (!storedFingerprintRef.current || !authoritativeRef.current) {
+      return true
+    }
+    return isBooleanCutoutResultStale(
+      storedFingerprintRef.current,
+      generationFingerprint,
+    )
+  }, [
+    modelView,
+    generationFingerprint,
+    cutoutState,
+    booleanCutoutRenderGeometry,
+    cutoutModelId,
+  ])
+
+  const disposeCurrentResult = useCallback(() => {
+    disposeBooleanCutoutGeometryPair({
+      authoritativeGeometry: authoritativeRef.current,
+      renderGeometry: renderGeometryRef.current,
+    })
+    authoritativeRef.current = null
+    renderGeometryRef.current = null
+    setBooleanCutoutRenderGeometry(null)
+    setCutoutModelId(null)
+    storedFingerprintRef.current = null
+    pendingApplyRef.current = null
+    activeFingerprintRef.current = null
+    pendingFingerprintRef.current = null
+  }, [])
+
+  const applyGenerationResult = useCallback(
+    (requestId, fingerprint, result, modelId) => {
+      if (requestId !== latestRequestIdRef.current) {
+        recordBooleanRequestSuperseded({
+          requestId,
+          reason: 'stale-request-id-on-apply',
+        })
+        disposeBooleanCutoutGeometryPair({
+          authoritativeGeometry: result.authoritativeGeometry,
+          renderGeometry: result.renderGeometry,
+        })
+        return false
+      }
+
+      disposeBooleanCutoutGeometryPair({
+        authoritativeGeometry: authoritativeRef.current,
+        renderGeometry: renderGeometryRef.current,
+      })
+
+      authoritativeRef.current = result.authoritativeGeometry
+      renderGeometryRef.current = result.renderGeometry
+      storedFingerprintRef.current = fingerprint
+      activeFingerprintRef.current = fingerprint
+      setBooleanCutoutRenderGeometry(result.renderGeometry)
+      setCutoutModelId(modelId)
+      setCutoutError(null)
+      setCutoutState(CutoutLifecycleState.READY)
+      setDevUndersideFlushDiagnostics(
+        devToolsEnabled ? result.blankDiagnostics?.undersideFlush ?? null : null,
+      )
+
+      cacheRef.current.set(fingerprint, {
+        authoritativeGeometry: result.authoritativeGeometry,
+        renderGeometry: result.renderGeometry,
+      })
+
+      activeRequestIdRef.current = null
+      perfMark('upload.cutout.ready')
+      logUploadPerfSummary()
+
+      return true
+    },
+    [devToolsEnabled],
+  )
+
+  const flushPendingApply = useCallback(() => {
+    const pending = pendingApplyRef.current
+    if (!pending) {
+      return
+    }
+    pendingApplyRef.current = null
+    applyGenerationResult(
+      pending.requestId,
+      pending.fingerprint,
+      pending.result,
+      pending.modelId,
+    )
+  }, [applyGenerationResult])
+
+  const tryApplyGenerationResult = useCallback(
+    (requestId, fingerprint, result, modelId) => {
+      if (isCameraInteracting()) {
+        pendingApplyRef.current = { requestId, fingerprint, result, modelId }
+        return true
+      }
+      return applyGenerationResult(requestId, fingerprint, result, modelId)
+    },
+    [applyGenerationResult],
+  )
+
+  const runGeneration = useCallback(
+    async (requestId, fingerprint, trigger) => {
+      if (!modelView || !fingerprint) {
+        return false
+      }
+
+      if (fingerprint === storedFingerprintRef.current && authoritativeRef.current) {
+        logSkippedDuplicateBooleanRequest('matches-completed-result')
+        activeRequestIdRef.current = null
+        return true
+      }
+
+      recordBooleanRequestStarted({ trigger, requestId, fingerprint })
+      activeFingerprintRef.current = fingerprint
+
+      const cached = cacheRef.current.clone(fingerprint)
+      if (cached) {
+        activeRequestIdRef.current = null
+        if (requestId !== latestRequestIdRef.current) {
+          recordBooleanRequestSuperseded({
+            requestId,
+            reason: 'stale-before-cache-apply',
+          })
+          disposeBooleanCutoutGeometryPair(cached)
+          return false
+        }
+        return tryApplyGenerationResult(requestId, fingerprint, {
+          ...cached,
+          blankDiagnostics: null,
+        }, modelView.modelId)
+      }
+
+      setCutoutState(CutoutLifecycleState.GENERATING)
+      activeRequestIdRef.current = requestId
+
+      try {
+        perfMark('upload.cutout.worker.start')
+        const result = await runBooleanCutoutJob(
+          buildJobParams({
+            modelView,
+            gridfinitySettings,
+            positionOffset,
+            devUndersideStyle: devToolsEnabled ? devUndersideStyle : undefined,
+            devExteriorFootprintProfile: devToolsEnabled
+              ? devExteriorFootprintProfile
+              : undefined,
+            devUndersideHeightScale: devToolsEnabled
+              ? devUndersideHeightScale
+              : undefined,
+            devUndersideVerticalDistribution: devToolsEnabled
+              ? devUndersideVerticalDistribution
+              : undefined,
+            devSlopeInsetPerSide: devToolsEnabled
+              ? devSlopeInsetPerSide
+              : undefined,
+          }),
+        )
+        perfMark('upload.cutout.worker.end')
+
+        activeRequestIdRef.current = null
+
+        if (requestId !== latestRequestIdRef.current) {
+          recordBooleanRequestSuperseded({
+            requestId,
+            reason: 'stale-after-worker',
+          })
+          disposeBooleanCutoutGeometryPair({
+            authoritativeGeometry: result.authoritativeGeometry,
+            renderGeometry: result.renderGeometry,
+          })
+          return false
+        }
+
+        return tryApplyGenerationResult(
+          requestId,
+          fingerprint,
+          result,
+          modelView.modelId,
+        )
+      } catch (error) {
+        activeRequestIdRef.current = null
+
+        if (isBooleanCutoutCancelledError(error)) {
+          recordBooleanRequestSuperseded({
+            requestId,
+            reason: 'worker-cancelled',
+          })
+          return false
+        }
+
+        if (requestId !== latestRequestIdRef.current) {
+          return false
+        }
+
+        setCutoutError(formatBooleanCutoutFailure(error, error.diagnostics))
+        setDevUndersideFlushDiagnostics(null)
+        setCutoutState(
+          authoritativeRef.current
+            ? CutoutLifecycleState.READY
+            : CutoutLifecycleState.ERROR,
+        )
+        return false
+      }
+    },
+    [
+      tryApplyGenerationResult,
+      devExteriorFootprintProfile,
+      devSlopeInsetPerSide,
+      devToolsEnabled,
+      devUndersideHeightScale,
+      devUndersideStyle,
+      devUndersideVerticalDistribution,
+      gridfinitySettings,
+      modelView,
+      positionOffset,
+    ],
+  )
+
+  const cancelPendingDebounce = useCallback(() => {
+    if (debounceTimerRef.current != null) {
+      clearTimeout(debounceTimerRef.current)
+      debounceTimerRef.current = null
+    }
+    pendingFingerprintRef.current = null
+  }, [])
+
+  const markActiveJobStale = useCallback((reason) => {
+    if (activeRequestIdRef.current != null) {
+      recordBooleanRequestSuperseded({
+        requestId: activeRequestIdRef.current,
+        reason,
+      })
+      cancelActiveBooleanCutout(reason)
+      activeRequestIdRef.current = null
+      activeFingerprintRef.current = null
+    }
+  }, [])
+
+  const startGenerationNow = useCallback(
+    (trigger, fingerprint) => {
+      if (!modelView || !fingerprint) {
+        return
+      }
+
+      if (isInitializingUploadRef?.current) {
+        logScheduleCutout({
+          trigger,
+          skipped: 'initializing-upload',
+          fingerprint,
+        })
+        return
+      }
+
+      if (isCameraInteracting()) {
+        cancelPendingDebounce()
+        debounceTimerRef.current = setTimeout(() => {
+          debounceTimerRef.current = null
+          startGenerationNow(trigger, generationFingerprintRef.current)
+        }, 100)
+        return
+      }
+
+      if (
+        fingerprint === storedFingerprintRef.current &&
+        authoritativeRef.current
+      ) {
+        logSkippedDuplicateBooleanRequest('matches-completed-at-start')
+        return
+      }
+
+      if (
+        fingerprint === pendingFingerprintRef.current &&
+        activeRequestIdRef.current != null
+      ) {
+        logSkippedDuplicateBooleanRequest('already-active-same-fingerprint')
+        return
+      }
+
+      markActiveJobStale('superseded-by-new-start')
+      latestRequestIdRef.current += 1
+      const requestId = latestRequestIdRef.current
+      void runGeneration(requestId, fingerprint, trigger)
+    },
+    [cancelPendingDebounce, isInitializingUploadRef, markActiveJobStale, modelView, runGeneration],
+  )
+
+  const scheduleCutoutRegeneration = useCallback(
+    (trigger, { debounceMs = debounceMsRef.current } = {}) => {
+      const fingerprint = generationFingerprintRef.current
+      if (!modelView || !fingerprint) {
+        return
+      }
+
+      if (isInitializingUploadRef?.current) {
+        logScheduleCutout({
+          trigger,
+          skipped: 'initializing-upload',
+          fingerprint,
+          debounceMs,
+        })
+        return
+      }
+
+      if (
+        fingerprint === storedFingerprintRef.current &&
+        authoritativeRef.current
+      ) {
+        logSkippedDuplicateBooleanRequest('matches-completed-at-schedule')
+        logScheduleCutout({
+          trigger,
+          skipped: 'duplicate-completed',
+          fingerprint,
+          debounceMs,
+        })
+        return
+      }
+
+      if (
+        fingerprint === pendingFingerprintRef.current &&
+        debounceTimerRef.current != null
+      ) {
+        logScheduleCutout({
+          trigger,
+          skipped: 'duplicate-pending-debounce',
+          fingerprint,
+          debounceMs,
+        })
+        cancelPendingDebounce()
+      } else {
+        cancelPendingDebounce()
+      }
+
+      logScheduleCutout({
+        trigger,
+        requestId: latestRequestIdRef.current + 1,
+        fingerprint,
+        debounceMs,
+      })
+
+      pendingFingerprintRef.current = fingerprint
+
+      if (debounceMs <= 0) {
+        startGenerationNow(trigger, fingerprint)
+        pendingFingerprintRef.current = null
+        return
+      }
+
+      debounceTimerRef.current = setTimeout(() => {
+        debounceTimerRef.current = null
+        pendingFingerprintRef.current = null
+        startGenerationNow(trigger, fingerprint)
+      }, debounceMs)
+    },
+    [
+      cancelPendingDebounce,
+      isInitializingUploadRef,
+      markActiveJobStale,
+      modelView,
+      startGenerationNow,
+    ],
+  )
+
+  const completeUploadInitialization = useCallback(() => {
+    if (uploadInitCompletedRef.current) {
+      return
+    }
+    uploadInitCompletedRef.current = true
+    if (isInitializingUploadRef) {
+      isInitializingUploadRef.current = false
+    }
+    prevFingerprintRef.current = generationFingerprintRef.current
+    scheduleCutoutRegeneration('upload-init-complete', { debounceMs: 0 })
+  }, [isInitializingUploadRef, scheduleCutoutRegeneration])
+
+  useEffect(() => {
+    if (isInitializingUploadRef?.current || !generationFingerprint) {
+      return
+    }
+    if (!uploadInitCompletedRef.current) {
+      return
+    }
+    if (generationFingerprint === prevFingerprintRef.current) {
+      return
+    }
+    prevFingerprintRef.current = generationFingerprint
+    scheduleCutoutRegeneration('fingerprint-change')
+  }, [
+    generationFingerprint,
+    isInitializingUploadRef,
+    scheduleCutoutRegeneration,
+  ])
+
+  const regenerateCutoutNow = useCallback(async () => {
+    const fingerprint = generationFingerprintRef.current
+    if (!modelView || !fingerprint) {
+      return false
+    }
+
+    cancelPendingDebounce()
+    markActiveJobStale('export-immediate')
+    latestRequestIdRef.current += 1
+    const requestId = latestRequestIdRef.current
+    return runGeneration(requestId, fingerprint, 'export-immediate')
+  }, [cancelPendingDebounce, markActiveJobStale, modelView, runGeneration])
+
+  const resetForNewModel = useCallback(() => {
+    cancelPendingDebounce()
+    markActiveJobStale('new-model')
+    latestRequestIdRef.current += 1
+    uploadInitCompletedRef.current = false
+    cacheRef.current.clear()
+    disposeCurrentResult()
+    setCutoutState(CutoutLifecycleState.PREVIEW)
+    setCutoutError(null)
+    setDevUndersideFlushDiagnostics(null)
+  }, [cancelPendingDebounce, disposeCurrentResult, markActiveJobStale])
+
+  useLayoutEffect(() => {
+    if (!modelView) {
+      modelIdRef.current = null
+      cancelPendingDebounce()
+      markActiveJobStale('model-cleared')
+      latestRequestIdRef.current += 1
+      uploadInitCompletedRef.current = false
+      cacheRef.current.clear()
+      disposeCurrentResult()
+      setCutoutState(CutoutLifecycleState.PREVIEW)
+      setCutoutError(null)
+      setExportPreparing(false)
+      setExportFeedback(null)
+      setDevUndersideFlushDiagnostics(null)
+      return
+    }
+
+    if (modelView.modelId !== modelIdRef.current) {
+      clearNormalizedCutterCacheForModel(modelIdRef.current)
+      modelIdRef.current = modelView.modelId
+      resetForNewModel()
+    }
+  }, [
+    modelView?.modelId,
+    cancelPendingDebounce,
+    disposeCurrentResult,
+    markActiveJobStale,
+    modelView,
+    resetForNewModel,
+  ])
+
+  useEffect(() => {
+    return onCameraInteractionEnd(() => {
+      flushPendingApply()
+    })
+  }, [flushPendingApply])
+
+  const showUploadedModel =
+    modelView != null && (!hasValidCutoutForModel || isCutoutStale)
+  const showBinShellGuide =
+    modelView != null && (!hasValidCutoutForModel || isCutoutStale)
+  const showBooleanCutoutResult = hasValidCutoutForModel
+
+  const cutoutStatusMessage = useMemo(() => {
+    if (cutoutState === CutoutLifecycleState.ERROR) {
+      return 'Cutout failed'
+    }
+    if (cutoutState === CutoutLifecycleState.GENERATING) {
+      return hasValidCutoutForModel ? 'Updating cutout…' : 'Preparing cutout…'
+    }
+    if (
+      cutoutState === CutoutLifecycleState.PREVIEW &&
+      !hasValidCutoutForModel
+    ) {
+      return 'Preparing cutout…'
+    }
+    if (isCutoutStale) {
+      return 'Updating cutout…'
+    }
+    if (cutoutState === CutoutLifecycleState.READY && !isCutoutStale) {
+      return 'Cutout ready'
+    }
+    return null
+  }, [cutoutState, hasValidCutoutForModel, isCutoutStale])
+
+  const handleExportStl = useCallback(async () => {
+    if (!modelView) {
+      return
+    }
+
+    setExportFeedback(null)
+
+    const needsFreshCutout =
+      isCutoutStale ||
+      cutoutState === CutoutLifecycleState.GENERATING ||
+      cutoutState === CutoutLifecycleState.PREVIEW ||
+      cutoutState === CutoutLifecycleState.ERROR ||
+      !authoritativeRef.current
+
+    if (needsFreshCutout) {
+      setExportPreparing(true)
+      try {
+        const ok = await regenerateCutoutNow()
+        if (!ok || !authoritativeRef.current) {
+          setExportFeedback(
+            cutoutError?.primary ??
+              'Could not prepare cutout for export. Adjust settings and try again.',
+          )
+          setExportFeedbackTone('error')
+          return
+        }
+      } finally {
+        setExportPreparing(false)
+      }
+    }
+
+    if (
+      isBooleanCutoutResultStale(
+        storedFingerprintRef.current,
+        generationFingerprint,
+      )
+    ) {
+      setExportFeedback('Cutout is still updating. Try export again in a moment.')
+      setExportFeedbackTone('error')
+      return
+    }
+
+    const validation = validateBooleanCutoutForExport(
+      authoritativeRef.current,
+    )
+    if (!validation.ok) {
+      setExportFeedback(validation.message)
+      setExportFeedbackTone('error')
+      return
+    }
+
+    try {
+      const { filename } = exportBooleanCutoutStl({
+        authoritativeGeometry: authoritativeRef.current,
+        sourceFileName: modelView.sourceFileName,
+        gridX: gridfinitySettings.gridX,
+        gridY: gridfinitySettings.gridY,
+      })
+      setExportFeedback(`Download started: ${filename}`)
+      setExportFeedbackTone('success')
+    } catch (error) {
+      setExportFeedback(
+        error instanceof Error ? error.message : 'Export failed.',
+      )
+      setExportFeedbackTone('error')
+    }
+  }, [
+    cutoutError,
+    cutoutState,
+    generationFingerprint,
+    gridfinitySettings.gridX,
+    gridfinitySettings.gridY,
+    isCutoutStale,
+    modelView,
+    regenerateCutoutNow,
+  ])
+
+  const exportStlDisabled =
+    !modelView || exportPreparing || cutoutState === CutoutLifecycleState.GENERATING
+
+  const exportStlLabel = exportPreparing
+    ? 'Preparing model…'
+    : cutoutState === CutoutLifecycleState.GENERATING
+      ? 'Preparing model…'
+      : 'Export STL'
+
+  return {
+    cutoutState,
+    isCutoutStale,
+    cutoutStatusMessage,
+    cutoutError,
+    booleanCutoutRenderGeometry,
+    showBooleanCutoutResult,
+    showUploadedModel,
+    showBinShellGuide,
+    devUndersideFlushDiagnostics,
+    exportPreparing,
+    exportFeedback,
+    exportFeedbackTone,
+    exportStlDisabled,
+    exportStlLabel,
+    handleExportStl,
+    regenerateCutoutNow,
+    scheduleCutoutRegeneration,
+    completeUploadInitialization,
+    setRegenDebounceKind,
+    debounceKinds: {
+      default: CUTOUT_REGEN_DEBOUNCE_MS,
+      slider: CUTOUT_REGEN_SLIDER_DEBOUNCE_MS,
+      transform: CUTOUT_REGEN_TRANSFORM_DEBOUNCE_MS,
+      discrete: CUTOUT_REGEN_DISCRETE_DEBOUNCE_MS,
+    },
+  }
+}

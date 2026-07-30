@@ -10,16 +10,16 @@ import {
 import { TransformControls } from '@react-three/drei'
 import { useThree } from '@react-three/fiber'
 import * as THREE from 'three'
-import PreviewClearanceOutline from './PreviewClearanceOutline.jsx'
 import { getCombinedRotation } from '../../lib/modelOrientation/modelView.js'
 import { disposeMeshMaterial } from '../../lib/modelOrientation/disposeModelResources.js'
 import { resolveModelPlacement } from '../../lib/modelOrientation/resolveModelPlacement.js'
-import { clampHorizontalPositionOffset, getHorizontalOffsetClampLimits } from '../../lib/gridfinity/previewPlacementBounds.js'
+import {
+  clampHorizontalPositionOffset,
+  getHorizontalOffsetClampLimits,
+} from '../../lib/gridfinity/previewPlacementBounds.js'
 import { getContentGroupPivotOffset } from '../../lib/modelOrientation/pivotPlacement.js'
 import { clampPreviewObjectRecessMm } from '../../lib/gridfinity/previewObjectRecess.js'
-import {
-  computePlacementGroupYFromRecessMm,
-} from '../../lib/gridfinity/centerInBin.js'
+import { computePlacementGroupYFromRecessMm } from '../../lib/gridfinity/centerInBin.js'
 
 function UploadedModel({
   modelId,
@@ -27,10 +27,9 @@ function UploadedModel({
   autoOrientation,
   userRotation,
   positionOffset = { x: 0, y: 0, z: 0 },
-  binPreview,
-  previewClearanceMm = 0,
+  binPlacement,
   onHorizontalOffsetChange,
-  onPreviewObjectRecessChange,
+  onObjectRecessChange,
   transformSelected = false,
   onSelectTransform,
 }) {
@@ -75,36 +74,36 @@ function UploadedModel({
     [geometry, rotation, modelId],
   )
 
-  const binPlacementOptions = useMemo(() => {
-    if (!binPreview?.visible) {
+  const placementOptions = useMemo(() => {
+    if (!binPlacement) {
       return null
     }
     return {
-      baseHeightMm: binPreview.baseHeightMm,
-      wallHeightMm: binPreview.wallHeightMm,
-      objectHeightMm: binPreview.objectHeightMm,
-      previewClearanceMm: binPreview.previewClearanceMm,
+      baseHeightMm: binPlacement.baseHeightMm,
+      wallHeightMm: binPlacement.wallHeightMm,
+      objectHeightMm: binPlacement.objectHeightMm,
+      previewClearanceMm: binPlacement.previewClearanceMm,
     }
-  }, [binPreview])
+  }, [binPlacement])
 
   const recessClampOptions = useMemo(() => {
-    if (!binPlacementOptions) {
+    if (!placementOptions) {
       return null
     }
     return {
-      objectHeightMm: binPlacementOptions.objectHeightMm,
+      objectHeightMm: placementOptions.objectHeightMm,
       binTopY:
-        binPlacementOptions.baseHeightMm + binPlacementOptions.wallHeightMm,
-      binFloorY: binPlacementOptions.baseHeightMm,
+        placementOptions.baseHeightMm + placementOptions.wallHeightMm,
+      binFloorY: placementOptions.baseHeightMm,
       geometry,
       quaternion: rotation,
-      previewClearanceMm: binPlacementOptions.previewClearanceMm,
+      previewClearanceMm: placementOptions.previewClearanceMm,
     }
-  }, [binPlacementOptions, geometry, rotation])
+  }, [placementOptions, geometry, rotation])
 
   const basePosition = useMemo(
-    () => resolveModelPlacement(geometry, rotation, binPreview),
-    [geometry, rotation, binPreview],
+    () => resolveModelPlacement(geometry, rotation, binPlacement),
+    [geometry, rotation, binPlacement],
   )
 
   useLayoutEffect(() => {
@@ -170,8 +169,8 @@ function UploadedModel({
           geometry,
           quaternion: rotation,
           basePosition,
-          binPreview,
-          previewClearanceMm,
+          binPreview: binPlacement,
+          previewClearanceMm: binPlacement?.previewClearanceMm ?? 0,
         })
       })()
 
@@ -189,8 +188,7 @@ function UploadedModel({
       geometry,
       rotation,
       basePosition,
-      binPreview,
-      previewClearanceMm,
+      binPlacement,
       onHorizontalOffsetChange,
     ],
   )
@@ -203,7 +201,7 @@ function UploadedModel({
         !group ||
         !session ||
         session.axis !== 'Y' ||
-        !binPlacementOptions ||
+        !placementOptions ||
         !recessClampOptions
       ) {
         return
@@ -217,7 +215,7 @@ function UploadedModel({
       const placementY = computePlacementGroupYFromRecessMm(
         geometry,
         rotation,
-        binPlacementOptions,
+        placementOptions,
         nextRecessMm,
       )
 
@@ -225,19 +223,19 @@ function UploadedModel({
 
       if (
         commitToReact &&
-        onPreviewObjectRecessChange &&
-        Math.abs(nextRecessMm - (binPreview.objectRecessMm ?? 0)) >= 0.001
+        onObjectRecessChange &&
+        Math.abs(nextRecessMm - (binPlacement?.objectRecessMm ?? 0)) >= 0.001
       ) {
-        onPreviewObjectRecessChange(nextRecessMm)
+        onObjectRecessChange(nextRecessMm)
       }
     },
     [
       geometry,
       rotation,
-      binPlacementOptions,
+      placementOptions,
       recessClampOptions,
-      binPreview?.objectRecessMm,
-      onPreviewObjectRecessChange,
+      binPlacement?.objectRecessMm,
+      onObjectRecessChange,
     ],
   )
 
@@ -292,15 +290,15 @@ function UploadedModel({
           startY: group.position.y,
           startOffsetX: offset.x ?? 0,
           startOffsetZ: offset.z ?? 0,
-          startRecessMm: binPreview?.objectRecessMm ?? 0,
+          startRecessMm: binPlacement?.objectRecessMm ?? 0,
           horizontalClampLimits:
             transformControls.axis === 'X' || transformControls.axis === 'Z'
               ? getHorizontalOffsetClampLimits({
                   geometry,
                   quaternion: rotation,
                   basePosition: basePlacementRef.current,
-                  binPreview,
-                  previewClearanceMm,
+                  binPreview: binPlacement,
+                  previewClearanceMm: binPlacement?.previewClearanceMm ?? 0,
                 })
               : null,
         }
@@ -320,12 +318,10 @@ function UploadedModel({
   }, [
     orbitControls,
     transformTarget,
-    binPreview?.objectRecessMm,
+    binPlacement,
     commitTransformDrag,
     geometry,
     rotation,
-    binPreview,
-    previewClearanceMm,
   ])
 
   const handleModelPointerDown = useCallback(
@@ -336,7 +332,7 @@ function UploadedModel({
     [onSelectTransform],
   )
 
-  const showVerticalAxis = Boolean(binPreview?.visible)
+  const showVerticalAxis = Boolean(binPlacement)
 
   return (
     <>
@@ -351,12 +347,6 @@ function UploadedModel({
             material={material}
             onPointerDown={handleModelPointerDown}
           />
-          {binPreview?.visible ? (
-            <PreviewClearanceOutline
-              geometry={geometry}
-              clearanceMm={binPreview.previewClearanceMm}
-            />
-          ) : null}
         </group>
       </group>
       {transformSelected && transformTarget ? (

@@ -1,30 +1,28 @@
 import { memo, useCallback } from 'react'
 import { Canvas } from '@react-three/fiber'
-import { OrbitControls } from '@react-three/drei'
 import SlicerGrid from './SlicerGrid.jsx'
 import UploadedModel from './UploadedModel.jsx'
 import FitCameraToModel from './FitCameraToModel.jsx'
-import GridfinityBinPreview, {
-  buildGridfinityPreviewKey,
-} from './GridfinityBinPreview.jsx'
 import BooleanCutoutMesh from './BooleanCutoutMesh.jsx'
-
-const WORKSPACE_BG = '#18191c'
+import BinShellGuide from './BinShellGuide.jsx'
+import SceneEnvironment from './SceneEnvironment.jsx'
+import WorkspaceOrbitControls from './WorkspaceOrbitControls.jsx'
 
 function Scene3D({
   modelView,
   positionOffset,
-  binPreview,
+  binPlacement,
   cameraFitKey = 0,
   onHorizontalOffsetChange,
-  onPreviewObjectRecessChange,
+  onObjectRecessChange,
   modelTransformSelected,
   onSelectModelTransform,
   onDeselectModelTransform,
+  showUploadedModel = false,
+  showBinShellGuide = false,
   showBooleanCutoutResult = false,
   booleanCutoutRenderGeometry = null,
 }) {
-  const showNormalPreview = !showBooleanCutoutResult
   const handlePointerMissed = useCallback(() => {
     if (modelView) {
       onDeselectModelTransform?.()
@@ -37,32 +35,22 @@ function Scene3D({
       camera={{ position: [4, 3.5, 4], fov: 45, near: 0.1, far: 200 }}
       gl={{ antialias: true }}
       dpr={[1, 2]}
+      frameloop="always"
       onPointerMissed={handlePointerMissed}
     >
-      <color attach="background" args={[WORKSPACE_BG]} />
-      <ambientLight intensity={0.35} />
-      <hemisphereLight args={['#8b8fa3', '#1a1b1e', 0.4]} />
-      <directionalLight position={[6, 10, 4]} intensity={1} />
-      {!showBooleanCutoutResult ? <SlicerGrid /> : null}
+      <SceneEnvironment />
+      <SlicerGrid />
       {modelView ? (
         <>
-          {showNormalPreview && binPreview?.visible ? (
-            <GridfinityBinPreview
-              key={buildGridfinityPreviewKey(
-                binPreview.gridX,
-                binPreview.gridY,
-                binPreview.wallHeightMm,
-              )}
-              gridX={binPreview.gridX}
-              gridY={binPreview.gridY}
-              widthMm={binPreview.widthMm}
-              depthMm={binPreview.depthMm}
-              baseHeightMm={binPreview.baseHeightMm}
-              wallHeightMm={binPreview.wallHeightMm}
-              lipHeightMm={binPreview.lipHeightMm}
+          {showBinShellGuide && binPlacement ? (
+            <BinShellGuide
+              widthMm={binPlacement.widthMm}
+              depthMm={binPlacement.depthMm}
+              heightMm={binPlacement.heightMm}
+              baseHeightMm={binPlacement.baseHeightMm}
             />
           ) : null}
-          {showNormalPreview ? (
+          {showUploadedModel ? (
             <UploadedModel
               key={`model-${modelView.modelId}`}
               modelId={modelView.modelId}
@@ -70,10 +58,9 @@ function Scene3D({
               autoOrientation={modelView.autoOrientation}
               userRotation={modelView.userRotation}
               positionOffset={positionOffset}
-              binPreview={binPreview}
-              previewClearanceMm={binPreview?.previewClearanceMm ?? 0}
+              binPlacement={binPlacement}
               onHorizontalOffsetChange={onHorizontalOffsetChange}
-              onPreviewObjectRecessChange={onPreviewObjectRecessChange}
+              onObjectRecessChange={onObjectRecessChange}
               transformSelected={modelTransformSelected}
               onSelectTransform={onSelectModelTransform}
             />
@@ -82,26 +69,16 @@ function Scene3D({
             <BooleanCutoutMesh geometry={booleanCutoutRenderGeometry} />
           ) : null}
           <FitCameraToModel
-            key={`camera-${modelView.modelId}`}
             geometry={modelView.geometry}
             autoOrientation={modelView.autoOrientation}
             userRotation={modelView.userRotation}
             positionOffset={positionOffset}
             fitKey={cameraFitKey}
-            binPreview={binPreview}
+            binPlacement={binPlacement}
           />
         </>
       ) : null}
-      <OrbitControls
-        makeDefault
-        enableDamping
-        dampingFactor={0.08}
-        enablePan={false}
-        minDistance={2}
-        maxDistance={35}
-        minPolarAngle={0}
-        maxPolarAngle={Math.PI}
-      />
+      <WorkspaceOrbitControls />
     </Canvas>
   )
 }

@@ -6,18 +6,41 @@ import {
   summarizeManifoldMesh,
 } from '../lib/gridfinity/blankBody/meshMeshSummary.js'
 import { assertManifoldValid } from '../lib/gridfinity/blankBody/manifoldBox.js'
+import { buildBlankBodyCacheKey } from '../lib/booleanCutout/blankBodyCacheKey.js'
+
+const PERF_VERBOSE =
+  import.meta.env.DEV === true &&
+  import.meta.env.VITE_GRIDFINITY_PERF_VERBOSE === '1'
 
 let wasmPromise = null
+
+/** @type {Map<string, { numProp: number, vertProperties: Float32Array, triVerts: Uint32Array }>} */
+const blankMeshCache = new Map()
+
+/** @type {number | null} */
+let activeJobId = null
+
+function perfVerboseLog(label, payload) {
+  if (PERF_VERBOSE) {
+    console.info(label, payload)
+  }
+}
+
+function nowMs() {
+  return performance.now()
+}
 
 async function getManifoldWasm() {
   if (!wasmPromise) {
     wasmPromise = (async () => {
+      const t0 = nowMs()
       const wasm = await Module()
       wasm.setup()
-      return wasm
+      return { wasm, initMs: nowMs() - t0 }
     })()
   }
-  return wasmPromise
+  const result = await wasmPromise
+  return result.wasm
 }
 
 function copyMesh(mesh) {
@@ -28,8 +51,9 @@ function copyMesh(mesh) {
   }
 }
 
-function createCutterManifold(wasm, cutter) {
+function createCutterManifold(wasm, cutter, timings) {
   const { Manifold, Mesh } = wasm
+  const t0 = nowMs()
 
   const cutterMesh = new Mesh({
     numProp: cutter.numProp ?? 3,
@@ -45,6 +69,7 @@ function createCutterManifold(wasm, cutter) {
   try {
     const cutterManifold = new Manifold(cutterMesh)
     status = cutterManifold.status?.() ?? 'NoError'
+    timings.cutterManifoldMs = nowMs() - t0
     if (status !== 'NoError') {
       cutterManifold.delete?.()
       const error = new wasm.ManifoldError(status)
@@ -57,6 +82,7 @@ function createCutterManifold(wasm, cutter) {
     }
     return cutterManifold
   } catch (error) {
+    timings.cutterManifoldMs = nowMs() - t0
     if (!error.diagnostics) {
       error.diagnostics = {
         ...cutter.diagnostics,
@@ -97,26 +123,79 @@ function createBlockManifold(wasm, block) {
   return buildGridfinityBlankBodyWithDiagnostics(wasm, block)
 }
 
-function runBooleanCutout(wasm, { block, cutter }) {
+function getOrBuildBlankManifold(wasm, block, timings) {
+  const cacheKey = buildBlankBodyCacheKey(block)
+  const cachedMesh = cacheKey ? blankMeshCache.get(cacheKey) : null
+
+  if (cachedMesh) {
+    timings.blankBuildMs = 0
+    timings.blankCacheHit = true
+    const { Manifold, Mesh } = wasm
+    const t0 = nowMs()
+    const mesh = new Mesh({
+      numProp: cachedMesh.numProp,
+      triVerts: cachedMesh.triVerts,
+      vertProperties: cachedMesh.vertProperties,
+    })
+    const manifold = new Manifold(mesh)
+    timings.blankManifoldFromCacheMs = nowMs() - t0
+    return {
+      manifold,
+      diagnostics: { blankCacheHit: true },
+    }
+  }
+
+  const t0 = nowMs()
+  const blankBuild = createBlockManifold(wasm, block)
+  timings.blankBuildMs = nowMs() - t0
+  timings.blankCacheHit = false
+
+  if (cacheKey) {
+    blankMeshCache.set(cacheKey, copyMesh(blankBuild.manifold.getMesh()))
+  }
+
+  return blankBuild
+}
+
+function runBooleanCutout(wasm, { block, cutter }, jobId) {
   let blockManifold = null
   let cutterManifold = null
   let resultManifold = null
   let blankDiagnostics = null
+  const timings = {
+    blankBuildMs: 0,
+    blankManifoldFromCacheMs: 0,
+    blankCacheHit: false,
+    cutterManifoldMs: 0,
+    subtractMs: 0,
+    validationMs: 0,
+    extractMs: 0,
+  }
 
   try {
-    const blankBuild = createBlockManifold(wasm, block)
+    if (activeJobId != null && activeJobId !== jobId) {
+      return { cancelled: true }
+    }
+
+    const blankBuild = getOrBuildBlankManifold(wasm, block, timings)
     blockManifold = blankBuild.manifold
     blankDiagnostics = blankBuild.diagnostics
 
-    console.info('[boolean blank]', blankDiagnostics)
+    perfVerboseLog('[boolean blank]', blankDiagnostics)
 
-    cutterManifold = createCutterManifold(wasm, cutter)
+    if (activeJobId != null && activeJobId !== jobId) {
+      return { cancelled: true }
+    }
+
+    cutterManifold = createCutterManifold(wasm, cutter, timings)
 
     if (cutterManifold.isEmpty()) {
       throw new Error('Cutter mesh is empty after Manifold import.')
     }
 
+    const subtractT0 = nowMs()
     resultManifold = blockManifold.subtract(cutterManifold)
+    timings.subtractMs = nowMs() - subtractT0
 
     if (resultManifold.isEmpty()) {
       throw new Error(
@@ -124,13 +203,23 @@ function runBooleanCutout(wasm, { block, cutter }) {
       )
     }
 
+    const validationT0 = nowMs()
     assertManifoldValid(wasm, resultManifold, 'Boolean cutout result')
-
     const resultSummary = summarizeManifoldMesh(resultManifold.getMesh())
+    timings.validationMs = nowMs() - validationT0
+
+    const extractT0 = nowMs()
     const outMesh = resultManifold.getMesh()
+    const mesh = copyMesh(outMesh)
+    timings.extractMs = nowMs() - extractT0
+
+    perfVerboseLog('[boolean result]', {
+      ...blankDiagnostics,
+      resultTriangleCount: resultSummary.triangleCount,
+    })
 
     return {
-      mesh: copyMesh(outMesh),
+      mesh,
       blankDiagnostics: {
         ...blankDiagnostics,
         resultTriangleCount: resultSummary.triangleCount,
@@ -139,6 +228,7 @@ function runBooleanCutout(wasm, { block, cutter }) {
         resultDuplicateTriangles: resultSummary.duplicateTriangleCount,
         renderedResultMeshes: 1,
       },
+      timings,
     }
   } finally {
     blockManifold?.delete?.()
@@ -149,12 +239,32 @@ function runBooleanCutout(wasm, { block, cutter }) {
 
 self.onmessage = async (event) => {
   const { id, block, cutter } = event.data ?? {}
+  activeJobId = id
+  const totalT0 = nowMs()
 
   try {
+    const wasmInitT0 = nowMs()
     const wasm = await getManifoldWasm()
-    const { mesh, blankDiagnostics } = runBooleanCutout(wasm, { block, cutter })
+    const wasmInitMs = nowMs() - wasmInitT0
 
-    console.info('[boolean result]', blankDiagnostics)
+    if (activeJobId !== id) {
+      self.postMessage({ id, cancelled: true })
+      return
+    }
+
+    const result = runBooleanCutout(wasm, { block, cutter }, id)
+
+    if (result.cancelled) {
+      self.postMessage({ id, cancelled: true })
+      return
+    }
+
+    const { mesh, blankDiagnostics, timings } = result
+    const workerTimings = {
+      wasmInitMs,
+      ...timings,
+      totalWorkerMs: nowMs() - totalT0,
+    }
 
     self.postMessage(
       {
@@ -162,10 +272,16 @@ self.onmessage = async (event) => {
         ok: true,
         mesh,
         blankDiagnostics,
+        workerTimings,
       },
       [mesh.vertProperties.buffer, mesh.triVerts.buffer],
     )
   } catch (error) {
+    if (activeJobId !== id) {
+      self.postMessage({ id, cancelled: true })
+      return
+    }
+
     self.postMessage({
       id,
       ok: false,
@@ -177,5 +293,9 @@ self.onmessage = async (event) => {
           error.repairReport ?? cutter?.diagnostics?.repairReport ?? null,
       },
     })
+  } finally {
+    if (activeJobId === id) {
+      activeJobId = null
+    }
   }
 }

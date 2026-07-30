@@ -1,5 +1,11 @@
 import { STLLoader } from 'three/addons/loaders/STLLoader.js'
 import { prepareLoadedGeometry } from './prepareLoadedGeometry.js'
+import {
+  beginUploadPerfSession,
+  logMeshCounts,
+  perfMark,
+  perfMeasure,
+} from './performance/uploadCutoutPerf.js'
 
 export function loadStlFromFile(file) {
   return new Promise((resolve, reject) => {
@@ -14,6 +20,9 @@ export function loadStlFromFile(file) {
       return
     }
 
+    beginUploadPerfSession(file.name)
+    perfMark('upload.file.selected')
+
     const reader = new FileReader()
 
     reader.onerror = () => {
@@ -23,9 +32,19 @@ export function loadStlFromFile(file) {
     reader.onload = () => {
       const objectUrl = URL.createObjectURL(file)
       try {
+        perfMark('upload.parse.start')
         const loader = new STLLoader()
         const geometry = loader.parse(reader.result)
         prepareLoadedGeometry(geometry)
+        perfMark('upload.parse.end')
+        perfMeasure('upload.parse', 'upload.parse.start', 'upload.parse.end')
+
+        const position = geometry.getAttribute('position')
+        logMeshCounts({
+          uploadedTriangles: position ? position.count / 3 : 0,
+          finalTriangles: null,
+        })
+
         resolve({
           geometry,
           objectUrl,

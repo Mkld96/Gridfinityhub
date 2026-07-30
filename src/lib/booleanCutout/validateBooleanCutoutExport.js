@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { analyzeTriangleMeshEdges } from './cutterMeshDiagnostics.js'
+import { countTriangleMeshComponents } from './countTriangleMeshComponents.js'
 import {
   extractPositionOnlyGeometry,
   weldMeshByPositionOnly,
@@ -43,6 +44,7 @@ export function validateBooleanCutoutForExport(geometry) {
   const topology = resolveTopologyForValidation(geometry)
   try {
     const edges = analyzeTriangleMeshEdges(topology.triVerts)
+    const connectedComponentCount = countTriangleMeshComponents(topology.triVerts)
 
     const diagnostics = {
       indexedInput: topology.indexedInput,
@@ -52,6 +54,15 @@ export function validateBooleanCutoutForExport(geometry) {
       triangleCount,
       boundaryEdgeCount: edges.boundaryEdgeCount,
       nonManifoldEdgeCount: edges.nonManifoldEdgeCount,
+      connectedComponentCount,
+    }
+
+    if (connectedComponentCount !== 1) {
+      return {
+        ok: false,
+        message: `Cutout has ${connectedComponentCount} disconnected components (expected 1). Regenerate the cutout before exporting.`,
+        diagnostics,
+      }
     }
 
     if (edges.boundaryEdgeCount !== 0) {

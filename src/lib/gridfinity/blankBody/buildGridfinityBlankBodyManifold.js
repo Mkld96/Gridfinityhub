@@ -1,4 +1,5 @@
 import { getGridfinityCellCenters, GRIDFINITY_UNIT_MM } from './blankBodyLayout.js'
+import { perfVerboseLog } from '../../performance/uploadCutoutPerf.js'
 import { buildGridfinityCellBaseManifold } from './buildGridfinityCellBaseManifold.js'
 import {
   buildFootPlacementDiagnostics,
@@ -152,7 +153,7 @@ export function buildGridfinityBlankBodyWithDiagnostics(wasm, params) {
     )
   }
 
-  console.info('[Gridfinity foot placement]', footPlacement)
+  perfVerboseLog('[Gridfinity foot placement]', footPlacement)
 
   const cellBaseParts = footBuilds.map((build) => build.manifold)
   const trianglesInCellBaseParts = sumMeshTriangleCounts(wasm, cellBaseParts)
@@ -198,7 +199,7 @@ export function buildGridfinityBlankBodyWithDiagnostics(wasm, params) {
     flushBounds = getManifoldBounds(flushTransition)
 
     const preUnionInsets = computePerSideInsets(flushBounds, bodyBoundsBeforeUnion)
-    console.info('[Gridfinity underside pre-union insets]', {
+    perfVerboseLog('[Gridfinity underside pre-union insets]', {
       bodyBounds: bodyBoundsBeforeUnion,
       upperConnectionBounds: flushBounds,
       perSideInsets: preUnionInsets,
@@ -283,7 +284,7 @@ export function buildGridfinityBlankBodyWithDiagnostics(wasm, params) {
 
   let undersideFlush = null
 
-  console.info('[Gridfinity blank pre-union bounds]', {
+  perfVerboseLog('[Gridfinity blank pre-union bounds]', {
     gridX,
     gridY,
     undersideStyle,
@@ -381,7 +382,7 @@ export function buildGridfinityBlankBodyWithDiagnostics(wasm, params) {
 
     undersideFlush.verticalLayout = verticalLayout
 
-    console.info('[Gridfinity underside flush]', undersideFlush)
+    perfVerboseLog('[Gridfinity underside flush]', undersideFlush)
     assertUndersideFlushDiagnostics(undersideFlush)
   }
 
@@ -452,9 +453,9 @@ export function buildGridfinityBlankBodyWithDiagnostics(wasm, params) {
     renderedResultMeshes: 1,
   }
 
-  console.info('[Gridfinity blank connection]', diagnostics)
+  perfVerboseLog('[Gridfinity blank connection]', diagnostics)
 
-  console.info('[Gridfinity underside validation]', {
+  perfVerboseLog('[Gridfinity underside validation]', {
     layout: `${gridX}x${gridY}`,
     undersideStyle,
     approvedFootCount: footPlacement.generatedFootCount,

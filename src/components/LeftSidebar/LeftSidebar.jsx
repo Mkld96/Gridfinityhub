@@ -1,7 +1,6 @@
 import UploadStlButton from './UploadStlButton.jsx'
 import ModelPlacementControls from './ModelPlacementControls.jsx'
 import GridfinitySettings from './GridfinitySettings.jsx'
-import CutoutTestControls from './CutoutTestControls.jsx'
 import DevUndersideStyleControls from './DevUndersideStyleControls.jsx'
 import { isGridfinityDevToolsEnabled } from '../../lib/gridfinity/gridfinityDevTools.js'
 import '../sidebar-shared.css'
@@ -22,13 +21,6 @@ export default function LeftSidebar({
   onResetPreviewObjectRecess,
   onResetPreviewClearance,
   onUseRecommendedGridSize,
-  cutoutTestLoading,
-  cutoutTestError,
-  cutoutTestInfo,
-  cutoutTestHasResult,
-  showBooleanCutoutResult,
-  onGenerateCutoutTest,
-  onToggleBooleanCutoutView,
   devUndersideStyle,
   onDevUndersideStyleChange,
   devExteriorFootprintProfile,
@@ -74,22 +66,12 @@ export default function LeftSidebar({
             onUseRecommendedGridSize={onUseRecommendedGridSize}
           />
         </section>
-        <section className="sidebar__section">
-          <h3 className="sidebar__section-title">Cutout test (POC)</h3>
-          <CutoutTestControls
-            disabled={!hasModel}
-            loading={cutoutTestLoading}
-            hasResult={cutoutTestHasResult}
-            showBooleanResult={showBooleanCutoutResult}
-            errorMessage={cutoutTestError}
-            infoMessage={cutoutTestInfo}
-            onGenerate={onGenerateCutoutTest}
-            onToggleView={onToggleBooleanCutoutView}
-          />
-          {showGridfinityDevTools ? (
+        {showGridfinityDevTools ? (
+          <section className="sidebar__section">
+            <h3 className="sidebar__section-title">Dev underside</h3>
             <DevUndersideStyleControls
               value={devUndersideStyle}
-              disabled={!hasModel || cutoutTestLoading}
+              disabled={!hasModel}
               onChange={onDevUndersideStyleChange}
               exteriorFootprintProfile={devExteriorFootprintProfile}
               onExteriorFootprintProfileChange={onDevExteriorFootprintProfileChange}
@@ -103,8 +85,8 @@ export default function LeftSidebar({
               onSlopeInsetPerSideChange={onDevSlopeInsetPerSideChange}
               flushDiagnostics={devUndersideFlushDiagnostics}
             />
-          ) : null}
-        </section>
+          </section>
+        ) : null}
       </div>
     </aside>
   )

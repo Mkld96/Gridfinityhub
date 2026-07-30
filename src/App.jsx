@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import TopBar from './components/TopBar/TopBar.jsx'
 import LeftSidebar from './components/LeftSidebar/LeftSidebar.jsx'
 import RightSidebar from './components/RightSidebar/RightSidebar.jsx'
@@ -24,21 +24,14 @@ import {
 } from './lib/gridfinity/gridfinitySettingsState.js'
 import { clampGridCellCount } from './lib/gridfinity/gridCellCount.js'
 import { disposeOwnedModelViewResources } from './lib/modelOrientation/disposeModelResources.js'
-import {
-  disposeBooleanCutoutGeometryPair,
-} from './lib/booleanCutout/manifoldToThreeGeometry.js'
-import { runBooleanCutoutJob } from './lib/booleanCutout/runBooleanCutoutJob.js'
-import { formatBooleanCutoutFailure } from './lib/booleanCutout/formatBooleanCutoutFailure.js'
-import {
-  buildBooleanCutoutGenerationFingerprint,
-  isBooleanCutoutResultStale,
-} from './lib/booleanCutout/booleanCutoutGenerationFingerprint.js'
-import { exportBooleanCutoutStl } from './lib/booleanCutout/exportBooleanCutoutStl.js'
 import { DEFAULT_EXTERIOR_FOOTPRINT_PROFILE } from './lib/gridfinity/blankBody/binExteriorFootprint.js'
 import { DEFAULT_UNDERSIDE_HEIGHT_SCALE, DEFAULT_UNDERSIDE_VERTICAL_DISTRIBUTION } from './lib/gridfinity/blankBody/undersideHeightScale.js'
 import { DEFAULT_SLOPE_INSET_PER_SIDE_MM } from './lib/gridfinity/blankBody/undersideSlopeInset.js'
 import { isGridfinityDevToolsEnabled } from './lib/gridfinity/gridfinityDevTools.js'
 import { roundMillimetersForDisplay } from './lib/gridfinity/formatMillimeters.js'
+import { useCutoutRegeneration } from './hooks/useCutoutRegeneration.js'
+import { CutoutLifecycleState } from './lib/booleanCutout/cutoutRegenerationConstants.js'
+import { perfMark } from './lib/performance/uploadCutoutPerf.js'
 import './App.css'
 
 const ZERO_OFFSET = { x: 0, y: 0, z: 0 }
@@ -50,21 +43,8 @@ function App() {
     DEFAULT_GRIDFINITY_SETTINGS,
   )
   const [positionOffset, setPositionOffset] = useState(ZERO_OFFSET)
-  const [binPreviewActive, setBinPreviewActive] = useState(false)
   const [cameraFitRevision, setCameraFitRevision] = useState(0)
-  /** When set, matches modelView.modelId and shows the post-upload preview-ready modal. */
-  const [previewReadyForModelId, setPreviewReadyForModelId] = useState(null)
   const [modelTransformSelected, setModelTransformSelected] = useState(false)
-  const [booleanCutoutRenderGeometry, setBooleanCutoutRenderGeometry] =
-    useState(null)
-  const [booleanCutoutLoading, setBooleanCutoutLoading] = useState(false)
-  const [booleanCutoutError, setBooleanCutoutError] = useState(null)
-  const [booleanCutoutInfo, setBooleanCutoutInfo] = useState(null)
-  const [showBooleanCutoutResult, setShowBooleanCutoutResult] = useState(false)
-  const [booleanCutoutLastGenerationOk, setBooleanCutoutLastGenerationOk] =
-    useState(false)
-  const [exportFeedback, setExportFeedback] = useState(null)
-  const [exportFeedbackTone, setExportFeedbackTone] = useState('info')
   const [devUndersideStyle, setDevUndersideStyle] = useState('detailed')
   const [devExteriorFootprintProfile, setDevExteriorFootprintProfile] = useState(
     DEFAULT_EXTERIOR_FOOTPRINT_PROFILE,
@@ -77,26 +57,64 @@ function App() {
   const [devSlopeInsetPerSide, setDevSlopeInsetPerSide] = useState(
     DEFAULT_SLOPE_INSET_PER_SIDE_MM,
   )
-  const [devUndersideFlushDiagnostics, setDevUndersideFlushDiagnostics] = useState(null)
   const loadedModelIdRef = useRef(null)
   const ownedModelResourcesRef = useRef(null)
-  const booleanCutoutAuthoritativeRef = useRef(null)
-  const booleanCutoutRenderGeometryRef = useRef(null)
-  const booleanCutoutFingerprintRef = useRef(null)
+  const isInitializingUploadRef = useRef(false)
 
   const handleStlLoaded = useCallback((loadResult) => {
     const modelId = createModelId()
-    setModelView(
-      createModelViewState(loadResult.geometry, {
-        modelId,
-        sourceObjectUrl: loadResult.objectUrl,
-        sourceFileName: loadResult.fileName,
-      }),
+    const nextModelView = createModelViewState(loadResult.geometry, {
+      modelId,
+      sourceObjectUrl: loadResult.objectUrl,
+      sourceFileName: loadResult.fileName,
+    })
+    const nextSettings = gridfinitySettingsFromModel(nextModelView)
+    const rotation = getCombinedRotation(
+      nextModelView.autoOrientation,
+      nextModelView.userRotation,
     )
-    setPositionOffset(ZERO_OFFSET)
-    setBinPreviewActive(false)
-    setPreviewReadyForModelId(modelId)
+    const spec = computePreviewBinSpec(
+      nextModelView.dimensionsNumeric,
+      nextModelView.gridfinityRecommendation,
+      {
+        gridX: nextSettings.gridX,
+        gridY: nextSettings.gridY,
+        previewClearanceMm: nextSettings.previewClearanceMm,
+        previewWallHeightMm: nextSettings.previewWallHeightMm,
+        previewObjectRecessMm: nextSettings.previewObjectRecessMm,
+        geometry: nextModelView.geometry,
+        orientationQuaternion: rotation,
+      },
+    )
+    const binPreview = {
+      baseHeightMm: spec.baseHeightMm,
+      wallHeightMm: spec.wallHeightMm,
+      objectRecessMm: spec.objectRecessMm,
+      widthMm: spec.widthMm,
+      depthMm: spec.depthMm,
+    }
+    const basePosition = resolveModelPlacement(
+      nextModelView.geometry,
+      rotation,
+      binPreview,
+    )
+    const clampedOffset = clampHorizontalPositionOffset(ZERO_OFFSET, {
+      geometry: nextModelView.geometry,
+      quaternion: rotation,
+      basePosition,
+      binPreview,
+      previewClearanceMm: nextSettings.previewClearanceMm,
+    })
+
+    isInitializingUploadRef.current = true
+    loadedModelIdRef.current = modelId
+
+    setModelView(nextModelView)
+    setGridfinitySettings(nextSettings)
+    setPositionOffset(clampedOffset)
     setCameraFitRevision((key) => key + 1)
+
+    perfMark('upload.model.visible')
   }, [])
 
   const handleSelectModelTransform = useCallback(() => {
@@ -109,21 +127,6 @@ function App() {
 
   useEffect(() => {
     setModelTransformSelected(false)
-    disposeBooleanCutoutGeometryPair({
-      authoritativeGeometry: booleanCutoutAuthoritativeRef.current,
-      renderGeometry: booleanCutoutRenderGeometryRef.current,
-    })
-    booleanCutoutAuthoritativeRef.current = null
-    booleanCutoutRenderGeometryRef.current = null
-    setBooleanCutoutRenderGeometry(null)
-    setBooleanCutoutLoading(false)
-    setBooleanCutoutError(null)
-    setBooleanCutoutInfo(null)
-    setShowBooleanCutoutResult(false)
-    setBooleanCutoutLastGenerationOk(false)
-    booleanCutoutFingerprintRef.current = null
-    setDevUndersideFlushDiagnostics(null)
-    setExportFeedback(null)
   }, [modelView?.modelId])
 
   useEffect(() => {
@@ -149,83 +152,17 @@ function App() {
       return
     }
 
-    const isNewUpload = modelView.modelId !== loadedModelIdRef.current
-    if (isNewUpload) {
-      loadedModelIdRef.current = modelView.modelId
-      setGridfinitySettings(gridfinitySettingsFromModel(modelView))
+    if (modelView.viewRevision === 0) {
       return
     }
 
     setGridfinitySettings((previous) =>
       mergeGridfinitySettingsFromModelView(previous, modelView),
     )
-  }, [modelView, modelView?.viewRevision])
+  }, [modelView?.modelId, modelView?.viewRevision])
 
-  const booleanCutoutGenerationFingerprint = useMemo(() => {
-    if (!modelView) {
-      return null
-    }
-    return buildBooleanCutoutGenerationFingerprint({
-      modelId: modelView.modelId,
-      viewRevision: modelView.viewRevision,
-      positionOffset,
-      gridfinitySettings,
-      devUndersideStyle: GRIDFINITY_DEV_TOOLS_ENABLED ? devUndersideStyle : null,
-      devExteriorFootprintProfile: GRIDFINITY_DEV_TOOLS_ENABLED
-        ? devExteriorFootprintProfile
-        : null,
-      devUndersideHeightScale: GRIDFINITY_DEV_TOOLS_ENABLED
-        ? devUndersideHeightScale
-        : null,
-      devUndersideVerticalDistribution: GRIDFINITY_DEV_TOOLS_ENABLED
-        ? devUndersideVerticalDistribution
-        : null,
-      devSlopeInsetPerSide: GRIDFINITY_DEV_TOOLS_ENABLED ? devSlopeInsetPerSide : null,
-    })
-  }, [
-    modelView?.modelId,
-    modelView?.viewRevision,
-    positionOffset.x,
-    positionOffset.z,
-    gridfinitySettings.gridX,
-    gridfinitySettings.gridY,
-    gridfinitySettings.previewClearanceMm,
-    gridfinitySettings.previewWallHeightMm,
-    gridfinitySettings.previewObjectRecessMm,
-    devUndersideStyle,
-    devExteriorFootprintProfile,
-    devUndersideHeightScale,
-    devUndersideVerticalDistribution,
-    devSlopeInsetPerSide,
-  ])
-
-  const booleanCutoutResultIsStale = useMemo(() => {
-    if (!booleanCutoutRenderGeometry || !booleanCutoutLastGenerationOk) {
-      return false
-    }
-    return isBooleanCutoutResultStale(
-      booleanCutoutFingerprintRef.current,
-      booleanCutoutGenerationFingerprint,
-    )
-  }, [
-    booleanCutoutRenderGeometry,
-    booleanCutoutLastGenerationOk,
-    booleanCutoutGenerationFingerprint,
-  ])
-
-  useEffect(() => {
-    if (booleanCutoutResultIsStale) {
-      setExportFeedback('Regenerate cutout before exporting.')
-      setExportFeedbackTone('error')
-    }
-  }, [booleanCutoutResultIsStale])
-
-  const binPreview = useMemo(() => {
-    if (
-      !binPreviewActive ||
-      !modelView?.dimensionsNumeric ||
-      !modelView?.gridfinityRecommendation
-    ) {
+  const binPlacement = useMemo(() => {
+    if (!modelView?.dimensionsNumeric || !modelView?.gridfinityRecommendation) {
       return null
     }
 
@@ -247,12 +184,11 @@ function App() {
     )
 
     return {
-      visible: true,
       objectHeightMm: modelView.dimensionsNumeric.y,
+      previewClearanceMm: gridfinitySettings.previewClearanceMm,
       ...spec,
     }
   }, [
-    binPreviewActive,
     modelView?.dimensionsNumeric,
     modelView?.gridfinityRecommendation,
     modelView?.viewRevision,
@@ -265,6 +201,51 @@ function App() {
     gridfinitySettings.gridX,
     gridfinitySettings.gridY,
   ])
+
+  const {
+    cutoutState,
+    isCutoutStale,
+    cutoutStatusMessage,
+    cutoutError,
+    booleanCutoutRenderGeometry,
+    showBooleanCutoutResult,
+    showUploadedModel,
+    showBinShellGuide,
+    devUndersideFlushDiagnostics,
+    exportPreparing,
+    exportFeedback,
+    exportFeedbackTone,
+    exportStlDisabled,
+    exportStlLabel,
+    handleExportStl,
+    setRegenDebounceKind,
+    completeUploadInitialization,
+  } = useCutoutRegeneration({
+    modelView,
+    gridfinitySettings,
+    positionOffset,
+    devUndersideStyle,
+    devExteriorFootprintProfile,
+    devUndersideHeightScale,
+    devUndersideVerticalDistribution,
+    devSlopeInsetPerSide,
+    devToolsEnabled: GRIDFINITY_DEV_TOOLS_ENABLED,
+    isInitializingUploadRef,
+  })
+
+  useLayoutEffect(() => {
+    if (!isInitializingUploadRef.current || !modelView || !binPlacement) {
+      return
+    }
+    completeUploadInitialization()
+  }, [modelView?.modelId, binPlacement, completeUploadInitialization])
+
+  const cutoutStatusTone =
+    cutoutState === CutoutLifecycleState.ERROR
+      ? 'error'
+      : cutoutState === CutoutLifecycleState.READY && !isCutoutStale
+        ? 'success'
+        : 'info'
 
   const clampHorizontalOffset = useCallback(
     (offset) => {
@@ -279,47 +260,49 @@ function App() {
       const basePosition = resolveModelPlacement(
         modelView.geometry,
         rotation,
-        binPreview,
+        binPlacement,
       )
 
       return clampHorizontalPositionOffset(offset, {
         geometry: modelView.geometry,
         quaternion: rotation,
         basePosition,
-        binPreview,
+        binPreview: binPlacement,
         previewClearanceMm: gridfinitySettings.previewClearanceMm,
       })
     },
-    [modelView, binPreview, gridfinitySettings.previewClearanceMm],
+    [modelView, binPlacement, gridfinitySettings.previewClearanceMm],
   )
 
   useEffect(() => {
-    if (!modelView || !binPreview?.visible) {
+    if (!modelView || !binPlacement || isInitializingUploadRef.current) {
       return
     }
 
     setPositionOffset((current) => clampHorizontalOffset(current))
   }, [
     modelView?.viewRevision,
-    binPreview?.widthMm,
-    binPreview?.depthMm,
-    binPreview?.wallHeightMm,
+    binPlacement?.widthMm,
+    binPlacement?.depthMm,
+    binPlacement?.wallHeightMm,
     gridfinitySettings.previewClearanceMm,
     gridfinitySettings.previewObjectRecessMm,
     clampHorizontalOffset,
     modelView,
-    binPreview?.visible,
+    binPlacement,
   ])
 
   const handleHorizontalOffsetChange = useCallback(
     (offset) => {
+      setRegenDebounceKind('transform')
       setPositionOffset(clampHorizontalOffset(offset))
     },
-    [clampHorizontalOffset],
+    [clampHorizontalOffset, setRegenDebounceKind],
   )
 
-  const handlePreviewObjectRecessChange = useCallback(
+  const handleObjectRecessChange = useCallback(
     (recessMm) => {
+      setRegenDebounceKind('transform')
       setGridfinitySettings((current) =>
         refreshPreviewPlacementFields(
           { ...current, previewObjectRecessMm: recessMm },
@@ -327,18 +310,19 @@ function App() {
         ),
       )
     },
-    [modelView],
+    [modelView, setRegenDebounceKind],
   )
 
   const handleRotate90 = useCallback(
     (axis) => {
+      setRegenDebounceKind('discrete')
       setModelView((current) =>
         current ? rotateUserModel90(current, axis) : current,
       )
       setPositionOffset((current) => clampHorizontalOffset(current))
       setCameraFitRevision((key) => key + 1)
     },
-    [clampHorizontalOffset],
+    [clampHorizontalOffset, setRegenDebounceKind],
   )
 
   const handleCenterModel = useCallback(() => {
@@ -354,6 +338,7 @@ function App() {
   }, [])
 
   const handleResetPreviewWallHeight = useCallback(() => {
+    setRegenDebounceKind('discrete')
     setGridfinitySettings((current) =>
       refreshPreviewPlacementFields(
         {
@@ -365,9 +350,10 @@ function App() {
         modelView,
       ),
     )
-  }, [modelView])
+  }, [modelView, setRegenDebounceKind])
 
   const handleResetPreviewObjectRecess = useCallback(() => {
+    setRegenDebounceKind('discrete')
     setGridfinitySettings((current) =>
       refreshPreviewPlacementFields(
         {
@@ -379,22 +365,26 @@ function App() {
         modelView,
       ),
     )
-  }, [modelView])
+  }, [modelView, setRegenDebounceKind])
 
   const handleResetPreviewClearance = useCallback(() => {
+    setRegenDebounceKind('discrete')
     setGridfinitySettings((current) =>
       refreshPreviewPlacementFields(
         {
           ...current,
-          previewClearanceMm: current.suggestedPreviewClearanceMm,
+          previewClearanceMm: roundMillimetersForDisplay(
+            current.suggestedPreviewClearanceMm,
+          ),
         },
         modelView,
       ),
     )
-  }, [modelView])
+  }, [modelView, setRegenDebounceKind])
 
   const handleGridfinitySettingsChange = useCallback(
-    (next) => {
+    (next, { debounceKind = 'default' } = {}) => {
+      setRegenDebounceKind(debounceKind)
       setGridfinitySettings((current) => {
         const merged = { ...current, ...next }
         if (next.gridX !== undefined) {
@@ -414,175 +404,17 @@ function App() {
         return refreshPreviewPlacementFields(withClearance, modelView)
       })
     },
-    [modelView],
+    [modelView, setRegenDebounceKind],
   )
 
   const handleUseRecommendedGridSize = useCallback(() => {
+    setRegenDebounceKind('discrete')
     setGridfinitySettings((current) => ({
       ...current,
       gridX: clampGridCellCount(current.suggestedGridX),
       gridY: clampGridCellCount(current.suggestedGridY),
     }))
-  }, [])
-
-  const handleToggleBinPreview = useCallback(() => {
-    setBinPreviewActive((active) => {
-      const next = !active
-      if (next) {
-        setPositionOffset(ZERO_OFFSET)
-        setPreviewReadyForModelId(null)
-      }
-      return next
-    })
-  }, [])
-
-  const handleCreatePreviewFromModal = useCallback(() => {
-    setBinPreviewActive(true)
-    setPositionOffset(ZERO_OFFSET)
-    setPreviewReadyForModelId(null)
-  }, [])
-
-  const handleDismissPreviewReadyModal = useCallback(() => {
-    setPreviewReadyForModelId(null)
-  }, [])
-
-  const handleGenerateCutoutTest = useCallback(async () => {
-    if (!modelView || booleanCutoutLoading) {
-      return
-    }
-
-    setBooleanCutoutLoading(true)
-    setBooleanCutoutError(null)
-    setBooleanCutoutInfo(null)
-    setExportFeedback(null)
-
-    try {
-      const { authoritativeGeometry, renderGeometry, repairNotice, blankDiagnostics } =
-        await runBooleanCutoutJob({
-        modelView,
-        gridfinitySettings,
-        positionOffset,
-        binPreview,
-        devUndersideStyle: GRIDFINITY_DEV_TOOLS_ENABLED ? devUndersideStyle : undefined,
-        devExteriorFootprintProfile: GRIDFINITY_DEV_TOOLS_ENABLED
-          ? devExteriorFootprintProfile
-          : undefined,
-        devUndersideHeightScale: GRIDFINITY_DEV_TOOLS_ENABLED
-          ? devUndersideHeightScale
-          : undefined,
-        devUndersideVerticalDistribution: GRIDFINITY_DEV_TOOLS_ENABLED
-          ? devUndersideVerticalDistribution
-          : undefined,
-        devSlopeInsetPerSide: GRIDFINITY_DEV_TOOLS_ENABLED
-          ? devSlopeInsetPerSide
-          : undefined,
-      })
-
-      disposeBooleanCutoutGeometryPair({
-        authoritativeGeometry: booleanCutoutAuthoritativeRef.current,
-        renderGeometry: booleanCutoutRenderGeometryRef.current,
-      })
-      booleanCutoutAuthoritativeRef.current = authoritativeGeometry
-      booleanCutoutRenderGeometryRef.current = renderGeometry
-      setBooleanCutoutRenderGeometry(renderGeometry)
-      setShowBooleanCutoutResult(true)
-      setBooleanCutoutInfo(repairNotice)
-      setDevUndersideFlushDiagnostics(
-        GRIDFINITY_DEV_TOOLS_ENABLED ? blankDiagnostics?.undersideFlush ?? null : null,
-      )
-      setBooleanCutoutLastGenerationOk(true)
-      booleanCutoutFingerprintRef.current = booleanCutoutGenerationFingerprint
-      setExportFeedback(null)
-    } catch (error) {
-      setBooleanCutoutInfo(null)
-      setDevUndersideFlushDiagnostics(null)
-      setBooleanCutoutLastGenerationOk(false)
-      setBooleanCutoutError(formatBooleanCutoutFailure(error, error.diagnostics))
-    } finally {
-      setBooleanCutoutLoading(false)
-    }
-  }, [
-    modelView,
-    gridfinitySettings,
-    positionOffset,
-    binPreview,
-    booleanCutoutLoading,
-    booleanCutoutGenerationFingerprint,
-    devUndersideStyle,
-    devExteriorFootprintProfile,
-    devUndersideHeightScale,
-    devUndersideVerticalDistribution,
-    devSlopeInsetPerSide,
-  ])
-
-  const handleExportStl = useCallback(() => {
-    if (!modelView || !booleanCutoutAuthoritativeRef.current) {
-      return
-    }
-
-    if (booleanCutoutLoading) {
-      return
-    }
-
-    if (!booleanCutoutLastGenerationOk) {
-      setExportFeedback('Generate a cutout before exporting.')
-      setExportFeedbackTone('error')
-      return
-    }
-
-    if (
-      isBooleanCutoutResultStale(
-        booleanCutoutFingerprintRef.current,
-        booleanCutoutGenerationFingerprint,
-      )
-    ) {
-      setExportFeedback('Regenerate cutout before exporting.')
-      setExportFeedbackTone('error')
-      return
-    }
-
-    try {
-      const { filename } = exportBooleanCutoutStl({
-        authoritativeGeometry: booleanCutoutAuthoritativeRef.current,
-        sourceFileName: modelView.sourceFileName,
-        gridX: gridfinitySettings.gridX,
-        gridY: gridfinitySettings.gridY,
-      })
-      setExportFeedback(`Download started: ${filename}`)
-      setExportFeedbackTone('success')
-    } catch (error) {
-      setExportFeedback(
-        error instanceof Error ? error.message : 'Export failed.',
-      )
-      setExportFeedbackTone('error')
-    }
-  }, [
-    modelView,
-    booleanCutoutLoading,
-    booleanCutoutLastGenerationOk,
-    booleanCutoutGenerationFingerprint,
-    gridfinitySettings.gridX,
-    gridfinitySettings.gridY,
-  ])
-
-  const exportStlDisabled =
-    !modelView ||
-    !booleanCutoutAuthoritativeRef.current ||
-    booleanCutoutLoading ||
-    !booleanCutoutLastGenerationOk
-
-  const exportStlLabel = booleanCutoutLoading ? 'Generating...' : 'Export STL'
-
-  const handleToggleBooleanCutoutView = useCallback((visible) => {
-    setShowBooleanCutoutResult(visible)
-  }, [])
-
-  const showPreviewReadyModal =
-    modelView !== null &&
-    previewReadyForModelId !== null &&
-    previewReadyForModelId === modelView.modelId &&
-    modelView.dimensionsMm != null &&
-    modelView.gridfinityRecommendation != null
+  }, [setRegenDebounceKind])
 
   const cameraFitKey =
     (modelView?.modelId ?? 'none') +
@@ -593,7 +425,7 @@ function App() {
     <div className="app-shell">
       <TopBar
         exportDisabled={exportStlDisabled}
-        exportLoading={booleanCutoutLoading}
+        exportLoading={exportPreparing}
         exportLabel={exportStlLabel}
         exportFeedback={exportFeedback}
         exportFeedbackTone={exportFeedbackTone}
@@ -614,13 +446,6 @@ function App() {
           onResetPreviewObjectRecess={handleResetPreviewObjectRecess}
           onResetPreviewClearance={handleResetPreviewClearance}
           onUseRecommendedGridSize={handleUseRecommendedGridSize}
-          cutoutTestLoading={booleanCutoutLoading}
-          cutoutTestError={booleanCutoutError}
-          cutoutTestInfo={booleanCutoutInfo}
-          cutoutTestHasResult={booleanCutoutRenderGeometry != null}
-          showBooleanCutoutResult={showBooleanCutoutResult}
-          onGenerateCutoutTest={handleGenerateCutoutTest}
-          onToggleBooleanCutoutView={handleToggleBooleanCutoutView}
           devUndersideStyle={devUndersideStyle}
           onDevUndersideStyleChange={setDevUndersideStyle}
           devExteriorFootprintProfile={devExteriorFootprintProfile}
@@ -628,7 +453,9 @@ function App() {
           devUndersideHeightScale={devUndersideHeightScale}
           onDevUndersideHeightScaleChange={setDevUndersideHeightScale}
           devUndersideVerticalDistribution={devUndersideVerticalDistribution}
-          onDevUndersideVerticalDistributionChange={setDevUndersideVerticalDistribution}
+          onDevUndersideVerticalDistributionChange={
+            setDevUndersideVerticalDistribution
+          }
           devSlopeInsetPerSide={devSlopeInsetPerSide}
           onDevSlopeInsetPerSideChange={setDevSlopeInsetPerSide}
           devUndersideFlushDiagnostics={devUndersideFlushDiagnostics}
@@ -636,26 +463,26 @@ function App() {
         <Workspace
           modelView={modelView}
           positionOffset={positionOffset}
-          binPreview={binPreview}
+          binPlacement={binPlacement}
           cameraFitKey={cameraFitKey}
           onHorizontalOffsetChange={handleHorizontalOffsetChange}
-          onPreviewObjectRecessChange={handlePreviewObjectRecessChange}
+          onObjectRecessChange={handleObjectRecessChange}
           onStlLoaded={handleStlLoaded}
-          showPreviewReadyModal={showPreviewReadyModal}
-          onCreatePreview={handleCreatePreviewFromModal}
-          onDismissPreviewReady={handleDismissPreviewReadyModal}
           modelTransformSelected={modelTransformSelected}
           onSelectModelTransform={handleSelectModelTransform}
           onDeselectModelTransform={handleDeselectModelTransform}
+          showUploadedModel={showUploadedModel}
+          showBinShellGuide={showBinShellGuide}
           showBooleanCutoutResult={showBooleanCutoutResult}
           booleanCutoutRenderGeometry={booleanCutoutRenderGeometry}
+          cutoutStatusMessage={cutoutStatusMessage}
+          cutoutStatusTone={cutoutStatusTone}
+          cutoutError={cutoutError}
         />
         <RightSidebar
           hasModel={modelView !== null}
-          dimensionsMm={modelView?.dimensionsMm ?? null}
+          dimensionsNumeric={modelView?.dimensionsNumeric ?? null}
           gridfinityRecommendation={modelView?.gridfinityRecommendation ?? null}
-          binPreviewActive={binPreviewActive}
-          onToggleBinPreview={handleToggleBinPreview}
         />
       </div>
     </div>

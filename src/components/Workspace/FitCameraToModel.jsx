@@ -6,6 +6,7 @@ import {
   getCombinedRotation,
 } from '../../lib/modelOrientation/modelView.js'
 import { resolveModelPlacement } from '../../lib/modelOrientation/resolveModelPlacement.js'
+import { isCameraInteracting } from '../../lib/workspace/cameraInteraction.js'
 
 const DEFAULT_VIEW_DIRECTION = new THREE.Vector3(1, 0.75, 1).normalize()
 const FIT_MARGIN = 1.35
@@ -16,8 +17,8 @@ const _center = new THREE.Vector3()
 const _size = new THREE.Vector3()
 const _worldBox = new THREE.Box3()
 
-function getModelWorldBox(geometry, rotation, positionOffset, binPreview) {
-  const base = resolveModelPlacement(geometry, rotation, binPreview)
+function getModelWorldBox(geometry, rotation, positionOffset, binPlacement) {
+  const base = resolveModelPlacement(geometry, rotation, binPlacement)
   _placement.set(
     base.x + (positionOffset?.x ?? 0),
     base.y,
@@ -38,7 +39,7 @@ function FitCameraToModel({
   userRotation,
   positionOffset,
   fitKey,
-  binPreview,
+  binPlacement,
 }) {
   const controls = useThree((state) => state.controls)
   const camera = useThree((state) => state.camera)
@@ -49,17 +50,21 @@ function FitCameraToModel({
       return
     }
 
+    if (isCameraInteracting()) {
+      return
+    }
+
     const rotation = getCombinedRotation(autoOrientation, userRotation)
     _worldBox.copy(
-      getModelWorldBox(geometry, rotation, positionOffset, binPreview),
+      getModelWorldBox(geometry, rotation, positionOffset, binPlacement),
     )
 
-    if (binPreview?.visible) {
+    if (binPlacement) {
       _worldBox.union(
         getBinWorldBox(
-          binPreview.widthMm,
-          binPreview.depthMm,
-          binPreview.heightMm,
+          binPlacement.widthMm,
+          binPlacement.depthMm,
+          binPlacement.heightMm,
         ),
       )
     }
@@ -94,10 +99,9 @@ function FitCameraToModel({
     autoOrientation,
     userRotation,
     fitKey,
-    binPreview?.visible,
-    binPreview?.widthMm,
-    binPreview?.depthMm,
-    binPreview?.heightMm,
+    binPlacement?.widthMm,
+    binPlacement?.depthMm,
+    binPlacement?.heightMm,
     controls,
     camera,
     invalidate,

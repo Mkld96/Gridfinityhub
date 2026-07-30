@@ -1,14 +1,24 @@
 /**
  * Presentation-layer millimeter formatting (does not alter geometry values).
  */
-export function formatMillimeters(value, maximumFractionDigits = 1) {
+
+/** @param {unknown} value */
+export function formatMm(value) {
   if (value == null || !Number.isFinite(Number(value))) {
     return '—'
   }
 
-  const factor = 10 ** maximumFractionDigits
-  const rounded = Math.round(Number(value) * factor) / factor
-  return String(parseFloat(rounded.toFixed(maximumFractionDigits)))
+  const rounded = Math.round(Number(value) * 10) / 10
+
+  return new Intl.NumberFormat(undefined, {
+    maximumFractionDigits: 1,
+    minimumFractionDigits: 0,
+  }).format(rounded)
+}
+
+/** @deprecated Prefer {@link formatMm}. */
+export function formatMillimeters(value) {
+  return formatMm(value)
 }
 
 /** Round for visible inputs / “use recommended” without changing internal calculations. */

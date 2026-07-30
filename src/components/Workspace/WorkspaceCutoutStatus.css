@@ -1,0 +1,35 @@
+.workspace-cutout-status {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  z-index: 2;
+  padding: 6px 10px;
+  border-radius: 6px;
+  font-size: 0.8125rem;
+  line-height: 1.35;
+  color: var(--color-text-muted, #a8adb8);
+  background: rgba(24, 25, 28, 0.82);
+  border: 1px solid var(--color-border-subtle, #2c2f38);
+  pointer-events: none;
+  max-width: min(320px, calc(100% - 24px));
+}
+
+.workspace-cutout-status--info {
+  color: #a8b8d4;
+}
+
+.workspace-cutout-status--success {
+  color: #b8d4a8;
+  border-color: rgba(120, 160, 90, 0.35);
+}
+
+.workspace-cutout-status--error {
+  color: #e8a0a0;
+  border-color: rgba(180, 90, 90, 0.35);
+}
+
+.workspace-cutout-status__error {
+  display: block;
+  margin-top: 4px;
+  color: #e8a0a0;
+}

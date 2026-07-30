@@ -1,17 +1,17 @@
 import { computePlacementPosition } from '../modelOrientation/transformMath.js'
 import { computeCenteredPlacementInBin } from '../gridfinity/centerInBin.js'
 
-export function resolveModelPlacement(geometry, rotation, binPreview) {
-  if (binPreview?.visible) {
+export function resolveModelPlacement(geometry, rotation, binPlacement) {
+  if (binPlacement) {
     return computeCenteredPlacementInBin(
       geometry,
       rotation,
-      binPreview.widthMm,
-      binPreview.depthMm,
+      binPlacement.widthMm,
+      binPlacement.depthMm,
       {
-        baseHeightMm: binPreview.baseHeightMm,
-        wallHeightMm: binPreview.wallHeightMm,
-        objectRecessMm: binPreview.objectRecessMm,
+        baseHeightMm: binPlacement.baseHeightMm,
+        wallHeightMm: binPlacement.wallHeightMm,
+        objectRecessMm: binPlacement.objectRecessMm,
       },
     )
   }

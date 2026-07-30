@@ -1,3 +1,4 @@
+import { formatMm } from '../../lib/gridfinity/formatMillimeters.js'
 import './GridfinityRecommendation.css'
 
 export default function GridfinityRecommendation({ recommendation }) {
@@ -13,9 +14,10 @@ export default function GridfinityRecommendation({ recommendation }) {
     <div className="gridfinity-recommendation">
       <p className="gridfinity-recommendation__size">{recommendation.label}</p>
       <p className="gridfinity-recommendation__hint">
-        Comfortable grid for the model footprint (X × Z): {recommendation.clearanceMm}{' '}
-        mm fit clearance plus {recommendation.usabilityBufferMm} mm usability room
-        on each axis, in {recommendation.gridUnitMm} mm cells.
+        Comfortable grid for the model footprint (X × Z):{' '}
+        {formatMm(recommendation.clearanceMm)} mm fit clearance plus{' '}
+        {formatMm(recommendation.usabilityBufferMm)} mm usability room on each
+        axis, in {formatMm(recommendation.gridUnitMm)} mm cells.
       </p>
     </div>
   )
