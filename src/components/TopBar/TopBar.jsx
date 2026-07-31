@@ -22,8 +22,7 @@ export default function TopBar({
   exportDisabled,
   exportLoading,
   exportLabel,
-  exportFeedback,
-  exportFeedbackTone,
+  exportSummary,
   onExportStl,
 }) {
   return (
@@ -38,8 +37,7 @@ export default function TopBar({
           loading={exportLoading}
           label={exportLabel}
           onClick={onExportStl}
-          feedback={exportFeedback}
-          feedbackTone={exportFeedbackTone}
+          exportSummary={exportSummary}
         />
       </div>
     </header>

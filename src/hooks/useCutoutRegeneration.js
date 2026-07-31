@@ -20,6 +20,16 @@ import {
 import { clearNormalizedCutterCacheForModel } from '../lib/booleanCutout/normalizedCutterCache.js'
 import { formatBooleanCutoutFailure } from '../lib/booleanCutout/formatBooleanCutoutFailure.js'
 import { exportBooleanCutoutStl } from '../lib/booleanCutout/exportBooleanCutoutStl.js'
+import {
+  buildExportSummary,
+  ExportPhase,
+  getExportButtonLabel,
+  isExportInProgress,
+} from '../lib/booleanCutout/exportUiState.js'
+import {
+  formatExportValidationUserMessage,
+  logExportValidationDiagnostics,
+} from '../lib/booleanCutout/formatExportValidationUserMessage.js'
 import { validateBooleanCutoutForExport } from '../lib/booleanCutout/validateBooleanCutoutExport.js'
 import {
   isCameraInteracting,
@@ -76,9 +86,10 @@ export function useCutoutRegeneration({
     useState(null)
   const [cutoutModelId, setCutoutModelId] = useState(null)
   const [cutoutError, setCutoutError] = useState(null)
-  const [exportPreparing, setExportPreparing] = useState(false)
+  const [exportPhase, setExportPhase] = useState(ExportPhase.IDLE)
   const [exportFeedback, setExportFeedback] = useState(null)
   const [exportFeedbackTone, setExportFeedbackTone] = useState('info')
+  const exportInFlightRef = useRef(false)
   const [devUndersideFlushDiagnostics, setDevUndersideFlushDiagnostics] =
     useState(null)
 
@@ -568,6 +579,8 @@ export function useCutoutRegeneration({
     uploadInitCompletedRef.current = false
     cacheRef.current.clear()
     disposeCurrentResult()
+    setExportPhase(ExportPhase.IDLE)
+    setExportFeedback(null)
     setCutoutState(CutoutLifecycleState.PREVIEW)
     setCutoutError(null)
     setDevUndersideFlushDiagnostics(null)
@@ -584,7 +597,7 @@ export function useCutoutRegeneration({
       disposeCurrentResult()
       setCutoutState(CutoutLifecycleState.PREVIEW)
       setCutoutError(null)
-      setExportPreparing(false)
+      setExportPhase(ExportPhase.IDLE)
       setExportFeedback(null)
       setDevUndersideFlushDiagnostics(null)
       return
@@ -610,8 +623,7 @@ export function useCutoutRegeneration({
     })
   }, [flushPendingApply])
 
-  const showUploadedModel =
-    modelView != null && (!hasValidCutoutForModel || isCutoutStale)
+  const showUploadedModel = modelView != null
   const showBinShellGuide =
     modelView != null && (!hasValidCutoutForModel || isCutoutStale)
   const showBooleanCutoutResult = hasValidCutoutForModel
@@ -638,71 +650,127 @@ export function useCutoutRegeneration({
     return null
   }, [cutoutState, hasValidCutoutForModel, isCutoutStale])
 
-  const handleExportStl = useCallback(async () => {
+  useEffect(() => {
+    if (exportInFlightRef.current) {
+      return
+    }
+    setExportPhase(ExportPhase.IDLE)
+  }, [generationFingerprint])
+
+  const exportCutoutStatusLabel = useMemo(() => {
+    if (cutoutState === CutoutLifecycleState.ERROR) {
+      return 'Failed'
+    }
+    if (cutoutState === CutoutLifecycleState.GENERATING || isCutoutStale) {
+      return 'Updating…'
+    }
+    if (cutoutState === CutoutLifecycleState.READY && !isCutoutStale) {
+      return 'Ready'
+    }
+    return 'Preparing…'
+  }, [cutoutState, isCutoutStale])
+
+  const exportSummary = useMemo(() => {
     if (!modelView) {
+      return null
+    }
+
+    return buildExportSummary({
+      gridX: gridfinitySettings.gridX,
+      gridY: gridfinitySettings.gridY,
+      authoritativeGeometry: authoritativeRef.current,
+      cutoutStatusLabel: exportCutoutStatusLabel,
+      sourceFileName: modelView.sourceFileName,
+    })
+  }, [
+    modelView,
+    modelView?.sourceFileName,
+    gridfinitySettings.gridX,
+    gridfinitySettings.gridY,
+    exportCutoutStatusLabel,
+    booleanCutoutRenderGeometry,
+    cutoutState,
+    isCutoutStale,
+  ])
+
+  const handleExportStl = useCallback(async () => {
+    if (!modelView || exportInFlightRef.current) {
       return
     }
 
+    exportInFlightRef.current = true
     setExportFeedback(null)
 
-    const needsFreshCutout =
-      isCutoutStale ||
-      cutoutState === CutoutLifecycleState.GENERATING ||
-      cutoutState === CutoutLifecycleState.PREVIEW ||
-      cutoutState === CutoutLifecycleState.ERROR ||
-      !authoritativeRef.current
+    try {
+      const needsFreshCutout =
+        isCutoutStale ||
+        cutoutState === CutoutLifecycleState.GENERATING ||
+        cutoutState === CutoutLifecycleState.PREVIEW ||
+        cutoutState === CutoutLifecycleState.ERROR ||
+        !authoritativeRef.current
 
-    if (needsFreshCutout) {
-      setExportPreparing(true)
-      try {
+      if (needsFreshCutout) {
+        setExportPhase(ExportPhase.PREPARING)
         const ok = await regenerateCutoutNow()
         if (!ok || !authoritativeRef.current) {
+          setExportPhase(ExportPhase.FAILED)
           setExportFeedback(
             cutoutError?.primary ??
-              'Could not prepare cutout for export. Adjust settings and try again.',
+              'Could not prepare the latest cutout for export.',
           )
           setExportFeedbackTone('error')
           return
         }
-      } finally {
-        setExportPreparing(false)
       }
-    }
 
-    if (
-      isBooleanCutoutResultStale(
-        storedFingerprintRef.current,
-        generationFingerprint,
+      if (
+        isBooleanCutoutResultStale(
+          storedFingerprintRef.current,
+          generationFingerprint,
+        )
+      ) {
+        setExportPhase(ExportPhase.FAILED)
+        setExportFeedback('The cutout is still updating. Try again in a moment.')
+        setExportFeedbackTone('error')
+        return
+      }
+
+      const validation = validateBooleanCutoutForExport(
+        authoritativeRef.current,
       )
-    ) {
-      setExportFeedback('Cutout is still updating. Try export again in a moment.')
-      setExportFeedbackTone('error')
-      return
-    }
+      if (!validation.ok) {
+        logExportValidationDiagnostics(validation, 'export')
+        setExportPhase(ExportPhase.FAILED)
+        setExportFeedback(formatExportValidationUserMessage(validation))
+        setExportFeedbackTone('error')
+        return
+      }
 
-    const validation = validateBooleanCutoutForExport(
-      authoritativeRef.current,
-    )
-    if (!validation.ok) {
-      setExportFeedback(validation.message)
-      setExportFeedbackTone('error')
-      return
-    }
+      setExportPhase(ExportPhase.EXPORTING)
 
-    try {
       const { filename } = exportBooleanCutoutStl({
         authoritativeGeometry: authoritativeRef.current,
         sourceFileName: modelView.sourceFileName,
         gridX: gridfinitySettings.gridX,
         gridY: gridfinitySettings.gridY,
       })
-      setExportFeedback(`Download started: ${filename}`)
+
+      setExportPhase(ExportPhase.COMPLETE)
+      setExportFeedback(`Saved ${filename}`)
       setExportFeedbackTone('success')
     } catch (error) {
+      if (error?.validation) {
+        logExportValidationDiagnostics(error.validation, 'export')
+      }
+      setExportPhase(ExportPhase.FAILED)
       setExportFeedback(
-        error instanceof Error ? error.message : 'Export failed.',
+        error instanceof Error
+          ? error.message
+          : 'Export failed — Try again',
       )
       setExportFeedbackTone('error')
+    } finally {
+      exportInFlightRef.current = false
     }
   }, [
     cutoutError,
@@ -716,13 +784,10 @@ export function useCutoutRegeneration({
   ])
 
   const exportStlDisabled =
-    !modelView || exportPreparing || cutoutState === CutoutLifecycleState.GENERATING
+    !modelView || isExportInProgress(exportPhase)
 
-  const exportStlLabel = exportPreparing
-    ? 'Preparing model…'
-    : cutoutState === CutoutLifecycleState.GENERATING
-      ? 'Preparing model…'
-      : 'Export STL'
+  const exportStlLabel = getExportButtonLabel(exportPhase)
+  const exportLoading = isExportInProgress(exportPhase)
 
   return {
     cutoutState,
@@ -734,9 +799,11 @@ export function useCutoutRegeneration({
     showUploadedModel,
     showBinShellGuide,
     devUndersideFlushDiagnostics,
-    exportPreparing,
+    exportPhase,
+    exportLoading,
     exportFeedback,
     exportFeedbackTone,
+    exportSummary,
     exportStlDisabled,
     exportStlLabel,
     handleExportStl,

@@ -17,9 +17,24 @@ import {
   clampHorizontalPositionOffset,
   getHorizontalOffsetClampLimits,
 } from '../../lib/gridfinity/previewPlacementBounds.js'
-import { getContentGroupPivotOffset } from '../../lib/modelOrientation/pivotPlacement.js'
+import {
+  computeObjectDisplayCenterLocal,
+  getContentGroupPivotOffset,
+} from '../../lib/modelOrientation/pivotPlacement.js'
+import {
+  computeObjectWorldMaxDimensionMm,
+  computeTransformGizmoSize,
+  logTransformGizmoDiagnostics,
+} from '../../lib/modelOrientation/objectGizmoSizing.js'
+import {
+  createObjectGuideEdgesGeometry,
+  createObjectGuideMaterial,
+  createObjectGuideWireframeMaterial,
+} from '../../lib/modelOrientation/objectGuideMaterial.js'
 import { clampPreviewObjectRecessMm } from '../../lib/gridfinity/previewObjectRecess.js'
 import { computePlacementGroupYFromRecessMm } from '../../lib/gridfinity/centerInBin.js'
+
+const noopRaycast = () => {}
 
 function UploadedModel({
   modelId,
@@ -30,39 +45,45 @@ function UploadedModel({
   binPlacement,
   onHorizontalOffsetChange,
   onObjectRecessChange,
-  transformSelected = false,
-  onSelectTransform,
 }) {
-  const placementGroupRef = useRef(null)
+  const objectPlacementGroupRef = useRef(null)
+  const [placementTarget, setPlacementTarget] = useState(null)
   const basePlacementRef = useRef(new THREE.Vector3())
+  const displayCenterLocalRef = useRef(new THREE.Vector3())
   const transformControlsRef = useRef(null)
   const positionOffsetRef = useRef(positionOffset)
   const dragSessionRef = useRef(null)
-  const [transformTarget, setTransformTarget] = useState(null)
   const orbitControls = useThree((state) => state.controls)
 
   positionOffsetRef.current = positionOffset
 
-  const handlePlacementGroupRef = useCallback((node) => {
-    placementGroupRef.current = node
-    setTransformTarget(node)
+  const handleObjectPlacementGroupRef = useCallback((node) => {
+    objectPlacementGroupRef.current = node
+    setPlacementTarget(node ?? null)
   }, [])
 
   const material = useMemo(
-    () =>
-      new THREE.MeshStandardMaterial({
-        color: '#6b9bd1',
-        metalness: 0.1,
-        roughness: 0.55,
-      }),
+    () => createObjectGuideMaterial(),
     [modelId],
+  )
+
+  const wireframeMaterial = useMemo(
+    () => createObjectGuideWireframeMaterial(),
+    [modelId],
+  )
+
+  const edgesGeometry = useMemo(
+    () => createObjectGuideEdgesGeometry(geometry),
+    [geometry, modelId],
   )
 
   useEffect(() => {
     return () => {
       disposeMeshMaterial(material)
+      wireframeMaterial.dispose()
+      edgesGeometry.dispose()
     }
-  }, [material])
+  }, [material, wireframeMaterial, edgesGeometry])
 
   const rotation = useMemo(
     () => getCombinedRotation(autoOrientation, userRotation),
@@ -72,6 +93,21 @@ function UploadedModel({
   const contentGroupPivot = useMemo(
     () => getContentGroupPivotOffset(geometry, rotation),
     [geometry, rotation, modelId],
+  )
+
+  const displayCenterLocal = useMemo(() => {
+    const center = computeObjectDisplayCenterLocal(
+      geometry,
+      rotation,
+      contentGroupPivot,
+    )
+    displayCenterLocalRef.current.copy(center)
+    return center
+  }, [geometry, rotation, contentGroupPivot, modelId])
+
+  const centeredContentPivot = useMemo(
+    () => contentGroupPivot.clone().sub(displayCenterLocal),
+    [contentGroupPivot, displayCenterLocal],
   )
 
   const placementOptions = useMemo(() => {
@@ -110,46 +146,115 @@ function UploadedModel({
     basePlacementRef.current.copy(basePosition)
   }, [basePosition])
 
-  const displayPlacementPosition = useMemo(
-    () => [
+  const centeredPlacementPosition = useMemo(() => {
+    return new THREE.Vector3(
+      basePosition.x + (positionOffset.x ?? 0) + displayCenterLocal.x,
+      basePosition.y + displayCenterLocal.y,
+      basePosition.z + (positionOffset.z ?? 0) + displayCenterLocal.z,
+    )
+  }, [
+    basePosition,
+    positionOffset.x,
+    positionOffset.z,
+    displayCenterLocal,
+  ])
+
+  const gizmoSize = useMemo(() => {
+    const floorPlacement = new THREE.Vector3(
       basePosition.x + (positionOffset.x ?? 0),
       basePosition.y,
       basePosition.z + (positionOffset.z ?? 0),
-    ],
-    [basePosition, positionOffset.x, positionOffset.z],
-  )
+    )
+    const maxDimensionMm = computeObjectWorldMaxDimensionMm(
+      geometry,
+      rotation,
+      contentGroupPivot,
+      floorPlacement,
+    )
+    return computeTransformGizmoSize(maxDimensionMm)
+  }, [
+    geometry,
+    rotation,
+    contentGroupPivot,
+    basePosition,
+    positionOffset.x,
+    positionOffset.z,
+    modelId,
+  ])
+
+  const shouldShowGizmo = Boolean(placementTarget)
 
   useLayoutEffect(() => {
     if (dragSessionRef.current) {
       return
     }
 
-    const group = placementGroupRef.current
+    const group = objectPlacementGroupRef.current
     if (!group) {
       return
     }
-    group.position.set(
-      displayPlacementPosition[0],
-      displayPlacementPosition[1],
-      displayPlacementPosition[2],
+
+    group.position.copy(centeredPlacementPosition)
+    group.scale.set(1, 1, 1)
+    group.visible = true
+  }, [centeredPlacementPosition])
+
+  useEffect(() => {
+    if (!shouldShowGizmo) {
+      return
+    }
+
+    const floorPlacement = new THREE.Vector3(
+      basePosition.x + (positionOffset.x ?? 0),
+      basePosition.y,
+      basePosition.z + (positionOffset.z ?? 0),
     )
-  }, [displayPlacementPosition])
+    const maxDimensionMm = computeObjectWorldMaxDimensionMm(
+      geometry,
+      rotation,
+      contentGroupPivot,
+      floorPlacement,
+    )
+
+    logTransformGizmoDiagnostics({
+      target: placementTarget,
+      maxDimensionMm,
+      gizmoSize,
+      mode: 'translate',
+    })
+  }, [
+    shouldShowGizmo,
+    placementTarget,
+    gizmoSize,
+    geometry,
+    rotation,
+    contentGroupPivot,
+    basePosition,
+    positionOffset.x,
+    positionOffset.z,
+  ])
+
+  const getCenteredBasePosition = useCallback(() => {
+    return basePlacementRef.current
+      .clone()
+      .add(displayCenterLocalRef.current)
+  }, [])
 
   const syncHorizontalFromControls = useCallback(
     (commitToReact = true) => {
-      const group = placementGroupRef.current
+      const group = objectPlacementGroupRef.current
       if (!group) {
         return
       }
 
-      const base = basePlacementRef.current
-      group.position.y = base.y
+      const centerBase = getCenteredBasePosition()
+      group.position.y = centerBase.y
 
       const nextOffset = (() => {
         const raw = {
-          x: group.position.x - base.x,
+          x: group.position.x - centerBase.x,
           y: 0,
-          z: group.position.z - base.z,
+          z: group.position.z - centerBase.z,
         }
         const limits = dragSessionRef.current?.horizontalClampLimits
         if (!commitToReact && limits) {
@@ -168,16 +273,16 @@ function UploadedModel({
         return clampHorizontalPositionOffset(raw, {
           geometry,
           quaternion: rotation,
-          basePosition,
+          basePosition: basePlacementRef.current,
           binPreview: binPlacement,
           previewClearanceMm: binPlacement?.previewClearanceMm ?? 0,
         })
       })()
 
       group.position.set(
-        base.x + nextOffset.x,
-        base.y,
-        base.z + nextOffset.z,
+        centerBase.x + nextOffset.x,
+        centerBase.y,
+        centerBase.z + nextOffset.z,
       )
 
       if (commitToReact && onHorizontalOffsetChange) {
@@ -187,15 +292,15 @@ function UploadedModel({
     [
       geometry,
       rotation,
-      basePosition,
       binPlacement,
+      getCenteredBasePosition,
       onHorizontalOffsetChange,
     ],
   )
 
   const syncVerticalRecessFromControls = useCallback(
     (commitToReact = true) => {
-      const group = placementGroupRef.current
+      const group = objectPlacementGroupRef.current
       const session = dragSessionRef.current
       if (
         !group ||
@@ -218,8 +323,10 @@ function UploadedModel({
         placementOptions,
         nextRecessMm,
       )
+      const centeredY =
+        placementY + displayCenterLocalRef.current.y
 
-      group.position.set(session.startX, placementY, session.startZ)
+      group.position.set(session.startX, centeredY, session.startZ)
 
       if (
         commitToReact &&
@@ -280,7 +387,7 @@ function UploadedModel({
     const onDraggingChanged = (event) => {
       orbitControls.enabled = !event.value
 
-      const group = placementGroupRef.current
+      const group = objectPlacementGroupRef.current
       if (event.value && group) {
         const offset = positionOffsetRef.current ?? { x: 0, y: 0, z: 0 }
         dragSessionRef.current = {
@@ -317,48 +424,51 @@ function UploadedModel({
     }
   }, [
     orbitControls,
-    transformTarget,
+    placementTarget,
     binPlacement,
     commitTransformDrag,
     geometry,
     rotation,
   ])
 
-  const handleModelPointerDown = useCallback(
-    (event) => {
-      event.stopPropagation()
-      onSelectTransform?.()
-    },
-    [onSelectTransform],
-  )
-
   const showVerticalAxis = Boolean(binPlacement)
 
   return (
     <>
-      <group ref={handlePlacementGroupRef} name="placementGroup">
+      <group
+        ref={handleObjectPlacementGroupRef}
+        name="objectPlacementGroup"
+      >
         <group
           name="contentGroup"
-          position={contentGroupPivot}
+          position={centeredContentPivot}
           quaternion={rotation}
         >
           <mesh
             geometry={geometry}
             material={material}
-            onPointerDown={handleModelPointerDown}
+            renderOrder={1}
+            raycast={noopRaycast}
+          />
+          <lineSegments
+            geometry={edgesGeometry}
+            material={wireframeMaterial}
+            renderOrder={2}
+            raycast={noopRaycast}
           />
         </group>
       </group>
-      {transformSelected && transformTarget ? (
+      {shouldShowGizmo ? (
         <TransformControls
           ref={transformControlsRef}
           key={`transform-${modelId}`}
-          object={transformTarget}
+          object={placementTarget}
           mode="translate"
+          space="world"
           showX
           showY={showVerticalAxis}
           showZ
-          size={0.65}
+          size={gizmoSize}
           onObjectChange={handleTransformObjectChange}
         />
       ) : null}

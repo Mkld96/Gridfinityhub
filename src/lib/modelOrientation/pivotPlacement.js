@@ -31,6 +31,14 @@ export function getContentGroupPivotOffset(geometry, quaternion) {
   return new THREE.Vector3(-orientedCenter.x, 0, -orientedCenter.z)
 }
 
+/**
+ * Oriented bounding-box center in placementGroup local space (for gizmo anchoring).
+ */
+export function computeObjectDisplayCenterLocal(geometry, quaternion, pivotOffset) {
+  const orientedCenter = getOrientedBoundingBoxCenter(geometry, quaternion)
+  return orientedCenter.add(pivotOffset)
+}
+
 /** Minimum Y of `R * v + pivotOffset` in placementGroup space. */
 export function getPivotAdjustedMinY(geometry, quaternion, pivotOffset) {
   const positions = geometry.attributes.position

@@ -1,18 +1,23 @@
 .export-stl {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 4px;
-  max-width: 280px;
+  position: relative;
+  flex-shrink: 0;
+}
+
+.export-stl__split {
+  display: inline-flex;
+  align-items: stretch;
+  flex-shrink: 0;
+  max-width: 100%;
 }
 
 .export-stl__button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 8px 16px;
-  border-radius: 6px;
+  padding: 8px 14px;
+  border-radius: 6px 0 0 6px;
   border: 1px solid rgba(59, 130, 246, 0.55);
+  border-right: none;
   background: var(--color-accent);
   color: #fff;
   font-size: 13px;
@@ -21,28 +26,49 @@
   white-space: nowrap;
 }
 
-.export-stl__button:hover:not(:disabled) {
+.export-stl__menu-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 8px;
+  border-radius: 0 6px 6px 0;
+  border: 1px solid rgba(59, 130, 246, 0.55);
+  border-left: 1px solid rgba(255, 255, 255, 0.28);
+  background: var(--color-accent);
+  color: #fff;
+  cursor: pointer;
+}
+
+.export-stl__button:hover:not(:disabled),
+.export-stl__menu-trigger:hover:not(:disabled) {
   filter: brightness(1.06);
 }
 
-.export-stl__button:disabled {
+.export-stl__button:disabled,
+.export-stl__menu-trigger:disabled {
   opacity: 0.45;
   cursor: not-allowed;
   filter: none;
 }
 
-.export-stl__feedback {
-  margin: 0;
-  font-size: 11px;
-  line-height: 1.35;
-  text-align: right;
-  color: var(--color-text-dim);
+.export-stl__chevron {
+  display: block;
 }
 
-.export-stl__feedback--success {
-  color: #86efac;
+.export-stl__popover {
+  position: fixed;
+  z-index: 100;
+  width: min(280px, calc(100vw - 16px));
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--color-border);
+  background: var(--color-bg-panel);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+  font-size: 12px;
+  line-height: 1.4;
+  visibility: hidden;
 }
 
-.export-stl__feedback--error {
-  color: #fca5a5;
+.export-stl__popover--positioned {
+  visibility: visible;
 }

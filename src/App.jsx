@@ -126,7 +126,7 @@ function App() {
   }, [])
 
   useEffect(() => {
-    setModelTransformSelected(false)
+    setModelTransformSelected(modelView != null)
   }, [modelView?.modelId])
 
   useEffect(() => {
@@ -212,9 +212,8 @@ function App() {
     showUploadedModel,
     showBinShellGuide,
     devUndersideFlushDiagnostics,
-    exportPreparing,
-    exportFeedback,
-    exportFeedbackTone,
+    exportLoading,
+    exportSummary,
     exportStlDisabled,
     exportStlLabel,
     handleExportStl,
@@ -425,10 +424,9 @@ function App() {
     <div className="app-shell">
       <TopBar
         exportDisabled={exportStlDisabled}
-        exportLoading={exportPreparing}
+        exportLoading={exportLoading}
         exportLabel={exportStlLabel}
-        exportFeedback={exportFeedback}
-        exportFeedbackTone={exportFeedbackTone}
+        exportSummary={exportSummary}
         onExportStl={handleExportStl}
       />
       <div className="app-body">

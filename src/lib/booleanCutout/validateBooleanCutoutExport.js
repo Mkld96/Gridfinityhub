@@ -14,18 +14,27 @@ const VALIDATION_WELD_TOLERANCE_MM = 1e-4
  */
 export function validateBooleanCutoutForExport(geometry) {
   if (!geometry) {
-    return { ok: false, message: 'No cutout geometry to export.' }
+    return {
+      ok: false,
+      reason: 'missing-geometry',
+      message: 'No cutout geometry to export.',
+    }
   }
 
   const position = geometry.getAttribute('position')
   if (!position || position.count < 3) {
-    return { ok: false, message: 'Cutout geometry has no triangles.' }
+    return {
+      ok: false,
+      reason: 'no-triangles',
+      message: 'Cutout geometry has no triangles.',
+    }
   }
 
   for (let i = 0; i < position.count * 3; i += 1) {
     if (!Number.isFinite(position.array[i])) {
       return {
         ok: false,
+        reason: 'invalid-coordinates',
         message: 'Cutout geometry contains invalid coordinates.',
       }
     }
@@ -33,12 +42,20 @@ export function validateBooleanCutoutForExport(geometry) {
 
   geometry.computeBoundingBox()
   if (!geometry.boundingBox || geometry.boundingBox.isEmpty()) {
-    return { ok: false, message: 'Cutout geometry bounding box is invalid.' }
+    return {
+      ok: false,
+      reason: 'invalid-bounds',
+      message: 'Cutout geometry bounding box is invalid.',
+    }
   }
 
   const triangleCount = countGeometryTriangles(geometry)
   if (triangleCount <= 0) {
-    return { ok: false, message: 'Cutout geometry has zero triangles.' }
+    return {
+      ok: false,
+      reason: 'no-triangles',
+      message: 'Cutout geometry has zero triangles.',
+    }
   }
 
   const topology = resolveTopologyForValidation(geometry)
@@ -60,7 +77,8 @@ export function validateBooleanCutoutForExport(geometry) {
     if (connectedComponentCount !== 1) {
       return {
         ok: false,
-        message: `Cutout has ${connectedComponentCount} disconnected components (expected 1). Regenerate the cutout before exporting.`,
+        reason: 'multiple-components',
+        message: `Cutout has ${connectedComponentCount} disconnected components (expected 1).`,
         diagnostics,
       }
     }
@@ -68,7 +86,8 @@ export function validateBooleanCutoutForExport(geometry) {
     if (edges.boundaryEdgeCount !== 0) {
       return {
         ok: false,
-        message: `Cutout is not watertight (${edges.boundaryEdgeCount} boundary edges). Regenerate the cutout before exporting.`,
+        reason: 'boundary-edges',
+        message: `Cutout is not watertight (${edges.boundaryEdgeCount} boundary edges).`,
         diagnostics,
       }
     }
@@ -76,7 +95,8 @@ export function validateBooleanCutoutForExport(geometry) {
     if (edges.nonManifoldEdgeCount !== 0) {
       return {
         ok: false,
-        message: `Cutout mesh is non-manifold (${edges.nonManifoldEdgeCount} edges). Regenerate the cutout before exporting.`,
+        reason: 'non-manifold-edges',
+        message: `Cutout mesh is non-manifold (${edges.nonManifoldEdgeCount} edges).`,
         diagnostics,
       }
     }

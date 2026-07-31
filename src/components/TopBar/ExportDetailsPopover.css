@@ -1,0 +1,39 @@
+.export-details-popover__list {
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.export-details-popover__row {
+  display: grid;
+  grid-template-columns: minmax(4.5rem, auto) minmax(0, 1fr);
+  gap: 10px;
+  align-items: baseline;
+}
+
+.export-details-popover__row dt {
+  margin: 0;
+  font-weight: 500;
+  color: var(--color-text-muted, #8b919c);
+}
+
+.export-details-popover__row dd {
+  margin: 0;
+  min-width: 0;
+  color: var(--color-text);
+  overflow-wrap: anywhere;
+}
+
+.export-details-popover__row--filename dd {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.export-details-popover__empty {
+  margin: 0;
+  color: var(--color-text-dim);
+  font-size: 12px;
+  line-height: 1.4;
+}
