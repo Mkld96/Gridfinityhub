@@ -1,8 +1,14 @@
-import { getCombinedRotation } from '../modelOrientation/modelView.js'
 import { computePreviewBinSpec } from '../gridfinity/previewBinDimensions.js'
 import { buildGridfinityBlankBodyParams } from '../gridfinity/blankBody/buildGridfinityBlankBody.js'
 import { buildBlankBodyCacheKey } from './blankBodyCacheKey.js'
-import { buildCutterTriangleMesh } from './buildCutterTriangleMesh.js'
+import { buildCuttersForCutoutObjects } from './buildCutterTriangleMesh.js'
+import { PREVIEW_BASE_HEIGHT_MM } from '../gridfinity/previewBinLayout.js'
+import { GRIDFINITY_UNIT_MM } from '../gridfinity/recommendGridSize.js'
+import {
+  computeCombinedDimensionsNumeric,
+  recommendGridfinitySizeFromObjects,
+} from '../cutoutObjects/combinedObjectBounds.js'
+import { getEnabledCutoutObjects } from '../cutoutObjects/cutoutObjectState.js'
 import {
   cancelActiveBooleanCutout,
   generateBooleanCutout,
@@ -16,39 +22,51 @@ import {
 } from '../performance/uploadCutoutPerf.js'
 
 /**
- * Build worker input from current app model state (no React, no Manifold on main thread).
+ * Build worker input from current cutout object collection.
  */
 export function buildBooleanCutoutJobInput({
-  modelView,
+  cutoutObjects,
   gridfinitySettings,
-  positionOffset,
   devUndersideStyle,
   devExteriorFootprintProfile,
   devUndersideHeightScale,
   devUndersideVerticalDistribution,
   devSlopeInsetPerSide,
 }) {
-  if (!modelView?.geometry) {
-    throw new Error('Upload a model before generating a cutout.')
+  const enabledObjects = getEnabledCutoutObjects(cutoutObjects)
+  if (enabledObjects.length === 0) {
+    throw new Error('Enable at least one object before generating a cutout.')
   }
 
-  const rotation = getCombinedRotation(
-    modelView.autoOrientation,
-    modelView.userRotation,
+  const preliminaryPreview = {
+    baseHeightMm: PREVIEW_BASE_HEIGHT_MM,
+    wallHeightMm: gridfinitySettings.previewWallHeightMm,
+    widthMm: gridfinitySettings.gridX * GRIDFINITY_UNIT_MM,
+    depthMm: gridfinitySettings.gridY * GRIDFINITY_UNIT_MM,
+    objectRecessMm: 0,
+  }
+
+  const combinedDimensions =
+    computeCombinedDimensionsNumeric(enabledObjects, preliminaryPreview) ??
+    enabledObjects[0].dimensionsNumeric
+
+  const combinedRecommendation = recommendGridfinitySizeFromObjects(
+    enabledObjects,
+    preliminaryPreview,
   )
 
   const specT0 = performance.now()
   const spec = computePreviewBinSpec(
-    modelView.dimensionsNumeric,
-    modelView.gridfinityRecommendation,
+    combinedDimensions,
+    combinedRecommendation,
     {
       gridX: gridfinitySettings.gridX,
       gridY: gridfinitySettings.gridY,
       previewClearanceMm: gridfinitySettings.previewClearanceMm,
       previewWallHeightMm: gridfinitySettings.previewWallHeightMm,
       previewObjectRecessMm: gridfinitySettings.previewObjectRecessMm,
-      geometry: modelView.geometry,
-      orientationQuaternion: rotation,
+      geometry: enabledObjects[0].geometry,
+      orientationQuaternion: null,
     },
   )
   const specMs = performance.now() - specT0
@@ -63,16 +81,7 @@ export function buildBooleanCutoutJobInput({
   }
 
   const cutterT0 = performance.now()
-  const cutter = buildCutterTriangleMesh(
-    modelView.geometry,
-    rotation,
-    positionOffset,
-    previewForPlacement,
-    {
-      modelId: modelView.modelId,
-      viewRevision: modelView.viewRevision,
-    },
-  )
+  const cutters = buildCuttersForCutoutObjects(enabledObjects, previewForPlacement)
   const cutterMs = performance.now() - cutterT0
 
   const blockT0 = performance.now()
@@ -94,7 +103,7 @@ export function buildBooleanCutoutJobInput({
 
   return {
     block,
-    cutter,
+    cutters,
   }
 }
 
@@ -127,8 +136,8 @@ export async function runBooleanCutoutJob(params) {
       authoritativeGeometry,
       renderGeometry,
       blankDiagnostics,
-      repairNotice: input.cutter?.diagnostics?.userNotice ?? null,
-      cutterDiagnostics: input.cutter?.diagnostics ?? null,
+      repairNotice: input.cutters?.[0]?.diagnostics?.userNotice ?? null,
+      cutterDiagnostics: input.cutters?.[0]?.diagnostics ?? null,
     }
   } catch (error) {
     if (isBooleanCutoutCancelledError(error)) {

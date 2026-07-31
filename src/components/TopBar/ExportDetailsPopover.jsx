@@ -24,6 +24,10 @@ export default function ExportDetailsPopover({ summary }) {
         <dd>{summary.cutoutStatusLabel}</dd>
       </div>
       <div className="export-details-popover__row">
+        <dt>Objects</dt>
+        <dd>{summary.objectsLabel ?? '1'}</dd>
+      </div>
+      <div className="export-details-popover__row">
         <dt>Format</dt>
         <dd>{summary.formatLabel}</dd>
       </div>

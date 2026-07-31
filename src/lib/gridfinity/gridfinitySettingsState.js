@@ -17,6 +17,12 @@ import {
   getPreviewClearanceLimits,
 } from './previewClearance.js'
 import { clampGridCellCount } from './gridCellCount.js'
+import { GRIDFINITY_UNIT_MM } from './recommendGridSize.js'
+import {
+  computeCombinedDimensionsNumeric,
+  recommendGridfinitySizeFromObjects,
+} from '../cutoutObjects/combinedObjectBounds.js'
+import { getEnabledCutoutObjects } from '../cutoutObjects/cutoutObjectState.js'
 
 export const DEFAULT_GRIDFINITY_SETTINGS = {
   gridX: 1,
@@ -169,6 +175,72 @@ export function mergeGridfinitySettingsFromModelView(previous, modelView) {
       fingerClearanceMm: previous.fingerClearanceMm,
     },
     modelView,
+    { recessMode: 'suggested' },
+  )
+}
+
+/** Refresh suggestions from combined enabled-object bounds; limits from selected object. */
+export function mergeGridfinitySettingsFromCutoutObjects(
+  previous,
+  cutoutObjects,
+  selectedObject = null,
+) {
+  const enabled = getEnabledCutoutObjects(cutoutObjects)
+  const objects = enabled.length ? enabled : cutoutObjects
+  if (!objects.length) {
+    return previous
+  }
+
+  const preliminaryPreview = {
+    baseHeightMm: PREVIEW_BASE_HEIGHT_MM,
+    wallHeightMm: previous.previewWallHeightMm,
+    widthMm: previous.gridX * GRIDFINITY_UNIT_MM,
+    depthMm: previous.gridY * GRIDFINITY_UNIT_MM,
+    objectRecessMm: 0,
+  }
+
+  const combinedDimensions =
+    computeCombinedDimensionsNumeric(objects, preliminaryPreview) ??
+    objects[0].dimensionsNumeric
+  const combinedRecommendation = recommendGridfinitySizeFromObjects(
+    objects,
+    preliminaryPreview,
+  )
+
+  const modelHeight = sanitizeDimensionMm(combinedDimensions.y)
+  const { minMm, maxMm } = getPreviewWallHeightLimits(modelHeight)
+  const suggestedWallHeightMm = computePreviewWallHeightMm(modelHeight)
+  const { minMm: clearanceMinMm, maxMm: clearanceMaxMm } =
+    getPreviewClearanceLimits()
+  const suggestedPreviewClearanceMm = computeSuggestedPreviewClearanceMm()
+
+  const selectedModelView = selectedObject
+    ? {
+        geometry: selectedObject.geometry,
+        autoOrientation: selectedObject.autoOrientation,
+        userRotation: selectedObject.userRotation,
+      }
+    : null
+
+  return refreshPreviewPlacementFields(
+    {
+      ...previous,
+      suggestedGridX: clampGridCellCount(combinedRecommendation.gridX),
+      suggestedGridY: clampGridCellCount(combinedRecommendation.gridY),
+      heightMm: defaultBinHeightMm(
+        modelHeight,
+        combinedRecommendation.clearanceMm,
+      ),
+      clearanceMm: combinedRecommendation.clearanceMm,
+      objectHeightMm: modelHeight,
+      suggestedWallHeightMm,
+      previewWallHeightMinMm: minMm,
+      previewWallHeightMaxMm: maxMm,
+      suggestedPreviewClearanceMm,
+      previewClearanceMinMm: clearanceMinMm,
+      previewClearanceMaxMm: clearanceMaxMm,
+    },
+    selectedModelView,
     { recessMode: 'suggested' },
   )
 }

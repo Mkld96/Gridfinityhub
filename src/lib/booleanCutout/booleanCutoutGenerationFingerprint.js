@@ -1,9 +1,54 @@
 import { GRIDFINITY_BLANK_GENERATOR } from '../gridfinity/blankBody/buildGridfinityBlankBody.js'
 
+function serializeCutoutObjectForFingerprint(object) {
+  return {
+    id: object.id,
+    viewRevision: object.viewRevision ?? 0,
+    meshRevision: object.meshRevision ?? 0,
+    offsetX: object.position?.x ?? 0,
+    offsetZ: object.position?.z ?? 0,
+    scaleX: object.scale?.x ?? 1,
+    scaleY: object.scale?.y ?? 1,
+    scaleZ: object.scale?.z ?? 1,
+    recessMm: object.recessMm ?? 0,
+    clearanceMm: object.clearanceMm ?? 0,
+    enabled: object.enabled !== false,
+  }
+}
+
 /**
  * Stable key for inputs that affect boolean cutout generation (not camera/selection).
  */
 export function buildBooleanCutoutGenerationFingerprint({
+  cutoutObjects,
+  gridfinitySettings,
+  devUndersideStyle,
+  devExteriorFootprintProfile,
+  devUndersideHeightScale,
+  devUndersideVerticalDistribution,
+  devSlopeInsetPerSide,
+}) {
+  const enabledObjects = (cutoutObjects ?? [])
+    .filter((object) => object.enabled !== false)
+    .map(serializeCutoutObjectForFingerprint)
+    .sort((a, b) => a.id.localeCompare(b.id))
+
+  return JSON.stringify({
+    blankGenerator: GRIDFINITY_BLANK_GENERATOR,
+    undersideStyle: devUndersideStyle ?? null,
+    exteriorFootprintProfile: devExteriorFootprintProfile ?? null,
+    undersideHeightScale: devUndersideHeightScale ?? null,
+    undersideVerticalDistribution: devUndersideVerticalDistribution ?? null,
+    slopeInsetPerSide: devSlopeInsetPerSide ?? null,
+    objects: enabledObjects,
+    gridX: gridfinitySettings?.gridX,
+    gridY: gridfinitySettings?.gridY,
+    previewWallHeightMm: gridfinitySettings?.previewWallHeightMm,
+  })
+}
+
+/** @deprecated Use cutoutObjects-based fingerprint. */
+export function buildLegacySingleModelFingerprint({
   modelId,
   viewRevision,
   positionOffset,
@@ -14,22 +59,25 @@ export function buildBooleanCutoutGenerationFingerprint({
   devUndersideVerticalDistribution,
   devSlopeInsetPerSide,
 }) {
-  return JSON.stringify({
-    blankGenerator: GRIDFINITY_BLANK_GENERATOR,
-    undersideStyle: devUndersideStyle ?? null,
-    exteriorFootprintProfile: devExteriorFootprintProfile ?? null,
-    undersideHeightScale: devUndersideHeightScale ?? null,
-    undersideVerticalDistribution: devUndersideVerticalDistribution ?? null,
-    slopeInsetPerSide: devSlopeInsetPerSide ?? null,
-    modelId,
-    viewRevision: viewRevision ?? 0,
-    offsetX: positionOffset?.x ?? 0,
-    offsetZ: positionOffset?.z ?? 0,
-    gridX: gridfinitySettings?.gridX,
-    gridY: gridfinitySettings?.gridY,
-    previewClearanceMm: gridfinitySettings?.previewClearanceMm,
-    previewWallHeightMm: gridfinitySettings?.previewWallHeightMm,
-    previewObjectRecessMm: gridfinitySettings?.previewObjectRecessMm,
+  return buildBooleanCutoutGenerationFingerprint({
+    cutoutObjects: [
+      {
+        id: modelId,
+        viewRevision: viewRevision ?? 0,
+        meshRevision: 0,
+        position: positionOffset,
+        scale: { x: 1, y: 1, z: 1 },
+        recessMm: gridfinitySettings?.previewObjectRecessMm,
+        clearanceMm: gridfinitySettings?.previewClearanceMm,
+        enabled: true,
+      },
+    ],
+    gridfinitySettings,
+    devUndersideStyle,
+    devExteriorFootprintProfile,
+    devUndersideHeightScale,
+    devUndersideVerticalDistribution,
+    devSlopeInsetPerSide,
   })
 }
 

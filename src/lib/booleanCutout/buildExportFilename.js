@@ -1,8 +1,18 @@
 /**
  * Safe STL filename: gridfinity_{gridX}x{gridY}_{model-stem}.stl
  */
-export function buildExportFilename(sourceFileName, gridX, gridY) {
+export function buildExportFilename(
+  sourceFileName,
+  gridX,
+  gridY,
+  { multiObject = false } = {},
+) {
   const gridPart = `${Math.max(1, Number(gridX) || 1)}x${Math.max(1, Number(gridY) || 1)}`
+
+  if (multiObject) {
+    return `gridfinity_${gridPart}_multi-cutout.stl`
+  }
+
   const stem = sanitizeModelStem(sourceFileName)
 
   if (stem) {

@@ -2,7 +2,7 @@ import { useId, useRef, useState } from 'react'
 import { uploadStlFile } from '../../lib/uploadStlFile.js'
 import './UploadStlButton.css'
 
-export default function UploadStlButton({ onStlLoaded }) {
+export default function UploadStlButton({ onStlLoaded, disabled = false }) {
   const inputId = useId()
   const inputRef = useRef(null)
   const [fileName, setFileName] = useState(null)
@@ -43,10 +43,10 @@ export default function UploadStlButton({ onStlLoaded }) {
       <button
         type="button"
         className="upload-stl__button"
-        disabled={loading}
+        disabled={loading || disabled}
         onClick={() => inputRef.current?.click()}
       >
-        {loading ? 'Loading…' : 'Upload STL'}
+        {loading ? 'Loading…' : disabled ? 'Model loaded' : 'Upload STL'}
       </button>
       {fileName ? (
         <p className="upload-stl__filename">{fileName}</p>

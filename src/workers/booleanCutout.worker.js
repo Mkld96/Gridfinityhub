@@ -157,7 +157,51 @@ function getOrBuildBlankManifold(wasm, block, timings) {
   return blankBuild
 }
 
-function runBooleanCutout(wasm, { block, cutter }, jobId) {
+function createCombinedCutterManifold(wasm, cutters, timings) {
+  if (!cutters?.length) {
+    throw new Error('No cutter meshes provided.')
+  }
+
+  let combined = null
+  for (let index = 0; index < cutters.length; index += 1) {
+    const cutter = cutters[index]
+    let cutterManifold = null
+    try {
+      cutterManifold = createCutterManifold(wasm, cutter, timings)
+      if (cutterManifold.isEmpty()) {
+        throw new Error(
+          `Cutter mesh is empty after Manifold import (${cutter.objectName ?? `object ${index + 1}`}).`,
+        )
+      }
+
+      if (!combined) {
+        combined = cutterManifold
+        cutterManifold = null
+        continue
+      }
+
+      const union = combined.add(cutterManifold)
+      combined.delete?.()
+      cutterManifold.delete?.()
+      combined = union
+    } catch (error) {
+      cutterManifold?.delete?.()
+      combined?.delete?.()
+      if (!error.objectName && cutter.objectName) {
+        error.objectName = cutter.objectName
+      }
+      if (cutter.objectName && !String(error.message).includes(cutter.objectName)) {
+        error.message = `Cutout failed for ${cutter.objectName}: ${error.message}`
+      }
+      throw error
+    }
+  }
+
+  return combined
+}
+
+function runBooleanCutout(wasm, { block, cutters, cutter }, jobId) {
+  const cutterList = cutters ?? (cutter ? [cutter] : [])
   let blockManifold = null
   let cutterManifold = null
   let resultManifold = null
@@ -167,9 +211,11 @@ function runBooleanCutout(wasm, { block, cutter }, jobId) {
     blankManifoldFromCacheMs: 0,
     blankCacheHit: false,
     cutterManifoldMs: 0,
+    cutterUnionMs: 0,
     subtractMs: 0,
     validationMs: 0,
     extractMs: 0,
+    cutterCount: cutterList.length,
   }
 
   try {
@@ -187,11 +233,9 @@ function runBooleanCutout(wasm, { block, cutter }, jobId) {
       return { cancelled: true }
     }
 
-    cutterManifold = createCutterManifold(wasm, cutter, timings)
-
-    if (cutterManifold.isEmpty()) {
-      throw new Error('Cutter mesh is empty after Manifold import.')
-    }
+    const unionT0 = nowMs()
+    cutterManifold = createCombinedCutterManifold(wasm, cutterList, timings)
+    timings.cutterUnionMs = nowMs() - unionT0
 
     const subtractT0 = nowMs()
     resultManifold = blockManifold.subtract(cutterManifold)
@@ -238,7 +282,8 @@ function runBooleanCutout(wasm, { block, cutter }, jobId) {
 }
 
 self.onmessage = async (event) => {
-  const { id, block, cutter } = event.data ?? {}
+  const { id, block, cutters, cutter } = event.data ?? {}
+  const cutterList = cutters ?? (cutter ? [cutter] : [])
   activeJobId = id
   const totalT0 = nowMs()
 
@@ -252,7 +297,7 @@ self.onmessage = async (event) => {
       return
     }
 
-    const result = runBooleanCutout(wasm, { block, cutter }, id)
+    const result = runBooleanCutout(wasm, { block, cutters: cutterList }, id)
 
     if (result.cancelled) {
       self.postMessage({ id, cancelled: true })
@@ -288,9 +333,10 @@ self.onmessage = async (event) => {
       failure: {
         message: error.message,
         code: error.code ?? error.name,
-        diagnostics: error.diagnostics ?? cutter?.diagnostics,
+        diagnostics: error.diagnostics ?? cutterList[0]?.diagnostics,
         repairReport:
-          error.repairReport ?? cutter?.diagnostics?.repairReport ?? null,
+          error.repairReport ?? cutterList[0]?.diagnostics?.repairReport ?? null,
+        objectName: error.objectName ?? null,
       },
     })
   } finally {

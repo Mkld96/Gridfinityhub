@@ -16,6 +16,7 @@ export function exportBooleanCutoutStl({
   sourceFileName,
   gridX,
   gridY,
+  multiObject = false,
 }) {
   const validation = validateBooleanCutoutForExport(authoritativeGeometry)
   if (!validation.ok) {
@@ -31,7 +32,9 @@ export function exportBooleanCutoutStl({
     const mesh = new THREE.Mesh(exportGeometry)
     const exporter = new STLExporter()
     const buffer = exporter.parse(mesh, { binary: true })
-    const filename = buildExportFilename(sourceFileName, gridX, gridY)
+    const filename = buildExportFilename(sourceFileName, gridX, gridY, {
+      multiObject,
+    })
 
     downloadBinaryStl(buffer, filename)
 

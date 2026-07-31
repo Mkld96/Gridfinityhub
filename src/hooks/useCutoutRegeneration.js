@@ -32,6 +32,10 @@ import {
 } from '../lib/booleanCutout/formatExportValidationUserMessage.js'
 import { validateBooleanCutoutForExport } from '../lib/booleanCutout/validateBooleanCutoutExport.js'
 import {
+  getCutoutObjectsSignature,
+  getEnabledCutoutObjects,
+} from '../lib/cutoutObjects/cutoutObjectState.js'
+import {
   isCameraInteracting,
   onCameraInteractionEnd,
 } from '../lib/workspace/cameraInteraction.js'
@@ -43,11 +47,14 @@ import {
   recordBooleanRequestStarted,
   recordBooleanRequestSuperseded,
 } from '../lib/performance/uploadCutoutPerf.js'
+import {
+  computeHasValidCutoutResult,
+  computeIsCutoutStale,
+} from './cutoutRegenerationDerived.js'
 
 function buildJobParams({
-  modelView,
+  cutoutObjects,
   gridfinitySettings,
-  positionOffset,
   devUndersideStyle,
   devExteriorFootprintProfile,
   devUndersideHeightScale,
@@ -55,9 +62,8 @@ function buildJobParams({
   devSlopeInsetPerSide,
 }) {
   return {
-    modelView,
+    cutoutObjects,
     gridfinitySettings,
-    positionOffset,
     devUndersideStyle,
     devExteriorFootprintProfile,
     devUndersideHeightScale,
@@ -70,9 +76,8 @@ function buildJobParams({
  * Automatic debounced boolean cutout regeneration — latest-request-only, no job queue.
  */
 export function useCutoutRegeneration({
-  modelView,
+  cutoutObjects,
   gridfinitySettings,
-  positionOffset,
   devUndersideStyle,
   devExteriorFootprintProfile,
   devUndersideHeightScale,
@@ -84,7 +89,7 @@ export function useCutoutRegeneration({
   const [cutoutState, setCutoutState] = useState(CutoutLifecycleState.PREVIEW)
   const [booleanCutoutRenderGeometry, setBooleanCutoutRenderGeometry] =
     useState(null)
-  const [cutoutModelId, setCutoutModelId] = useState(null)
+  const [cutoutSessionKey, setCutoutSessionKey] = useState(null)
   const [cutoutError, setCutoutError] = useState(null)
   const [exportPhase, setExportPhase] = useState(ExportPhase.IDLE)
   const [exportFeedback, setExportFeedback] = useState(null)
@@ -100,7 +105,7 @@ export function useCutoutRegeneration({
   const activeRequestIdRef = useRef(null)
   const debounceTimerRef = useRef(null)
   const cacheRef = useRef(new CutoutResultCache())
-  const modelIdRef = useRef(null)
+  const objectsSignatureRef = useRef(null)
   const pendingApplyRef = useRef(null)
   const debounceMsRef = useRef(CUTOUT_REGEN_DEBOUNCE_MS)
   const generationFingerprintRef = useRef(null)
@@ -120,13 +125,11 @@ export function useCutoutRegeneration({
   }, [])
 
   const generationFingerprint = useMemo(() => {
-    if (!modelView) {
+    if (!cutoutObjects?.length) {
       return null
     }
     return buildBooleanCutoutGenerationFingerprint({
-      modelId: modelView.modelId,
-      viewRevision: modelView.viewRevision,
-      positionOffset,
+      cutoutObjects,
       gridfinitySettings,
       devUndersideStyle: devToolsEnabled ? devUndersideStyle : null,
       devExteriorFootprintProfile: devToolsEnabled
@@ -139,15 +142,10 @@ export function useCutoutRegeneration({
       devSlopeInsetPerSide: devToolsEnabled ? devSlopeInsetPerSide : null,
     })
   }, [
-    modelView?.modelId,
-    modelView?.viewRevision,
-    positionOffset.x,
-    positionOffset.z,
+    cutoutObjects,
     gridfinitySettings.gridX,
     gridfinitySettings.gridY,
-    gridfinitySettings.previewClearanceMm,
     gridfinitySettings.previewWallHeightMm,
-    gridfinitySettings.previewObjectRecessMm,
     devUndersideStyle,
     devExteriorFootprintProfile,
     devUndersideHeightScale,
@@ -158,29 +156,38 @@ export function useCutoutRegeneration({
 
   generationFingerprintRef.current = generationFingerprint
 
-  const hasValidCutoutForModel =
-    booleanCutoutRenderGeometry != null &&
-    cutoutModelId != null &&
-    cutoutModelId === modelView?.modelId
-
-  const isCutoutStale = useMemo(() => {
-    if (!modelView || !generationFingerprint) {
-      return false
-    }
-    if (!storedFingerprintRef.current || !authoritativeRef.current) {
-      return true
-    }
-    return isBooleanCutoutResultStale(
-      storedFingerprintRef.current,
+  const isCutoutStale = useMemo(
+    () =>
+      computeIsCutoutStale({
+        cutoutObjects,
+        generationFingerprint,
+        storedFingerprint: storedFingerprintRef.current,
+        hasAuthoritativeGeometry: Boolean(authoritativeRef.current),
+      }),
+    [
+      cutoutObjects,
       generationFingerprint,
-    )
-  }, [
-    modelView,
-    generationFingerprint,
-    cutoutState,
-    booleanCutoutRenderGeometry,
-    cutoutModelId,
-  ])
+      cutoutState,
+      booleanCutoutRenderGeometry,
+      cutoutSessionKey,
+    ],
+  )
+
+  const hasValidCutoutResult = useMemo(
+    () =>
+      computeHasValidCutoutResult({
+        booleanCutoutRenderGeometry,
+        cutoutSessionKey,
+        cutoutObjects,
+        isCutoutStale,
+      }),
+    [
+      booleanCutoutRenderGeometry,
+      cutoutSessionKey,
+      cutoutObjects,
+      isCutoutStale,
+    ],
+  )
 
   const disposeCurrentResult = useCallback(() => {
     disposeBooleanCutoutGeometryPair({
@@ -190,7 +197,7 @@ export function useCutoutRegeneration({
     authoritativeRef.current = null
     renderGeometryRef.current = null
     setBooleanCutoutRenderGeometry(null)
-    setCutoutModelId(null)
+    setCutoutSessionKey(null)
     storedFingerprintRef.current = null
     pendingApplyRef.current = null
     activeFingerprintRef.current = null
@@ -198,7 +205,7 @@ export function useCutoutRegeneration({
   }, [])
 
   const applyGenerationResult = useCallback(
-    (requestId, fingerprint, result, modelId) => {
+    (requestId, fingerprint, result, sessionKey) => {
       if (requestId !== latestRequestIdRef.current) {
         recordBooleanRequestSuperseded({
           requestId,
@@ -221,7 +228,7 @@ export function useCutoutRegeneration({
       storedFingerprintRef.current = fingerprint
       activeFingerprintRef.current = fingerprint
       setBooleanCutoutRenderGeometry(result.renderGeometry)
-      setCutoutModelId(modelId)
+      setCutoutSessionKey(sessionKey)
       setCutoutError(null)
       setCutoutState(CutoutLifecycleState.READY)
       setDevUndersideFlushDiagnostics(
@@ -252,26 +259,28 @@ export function useCutoutRegeneration({
       pending.requestId,
       pending.fingerprint,
       pending.result,
-      pending.modelId,
+      pending.sessionKey,
     )
   }, [applyGenerationResult])
 
   const tryApplyGenerationResult = useCallback(
-    (requestId, fingerprint, result, modelId) => {
+    (requestId, fingerprint, result, sessionKey) => {
       if (isCameraInteracting()) {
-        pendingApplyRef.current = { requestId, fingerprint, result, modelId }
+        pendingApplyRef.current = { requestId, fingerprint, result, sessionKey }
         return true
       }
-      return applyGenerationResult(requestId, fingerprint, result, modelId)
+      return applyGenerationResult(requestId, fingerprint, result, sessionKey)
     },
     [applyGenerationResult],
   )
 
   const runGeneration = useCallback(
     async (requestId, fingerprint, trigger) => {
-      if (!modelView || !fingerprint) {
+      if (!cutoutObjects?.length || !fingerprint) {
         return false
       }
+
+      const sessionKey = getCutoutObjectsSignature(cutoutObjects)
 
       if (fingerprint === storedFingerprintRef.current && authoritativeRef.current) {
         logSkippedDuplicateBooleanRequest('matches-completed-result')
@@ -296,7 +305,7 @@ export function useCutoutRegeneration({
         return tryApplyGenerationResult(requestId, fingerprint, {
           ...cached,
           blankDiagnostics: null,
-        }, modelView.modelId)
+        }, sessionKey)
       }
 
       setCutoutState(CutoutLifecycleState.GENERATING)
@@ -306,9 +315,8 @@ export function useCutoutRegeneration({
         perfMark('upload.cutout.worker.start')
         const result = await runBooleanCutoutJob(
           buildJobParams({
-            modelView,
+            cutoutObjects,
             gridfinitySettings,
-            positionOffset,
             devUndersideStyle: devToolsEnabled ? devUndersideStyle : undefined,
             devExteriorFootprintProfile: devToolsEnabled
               ? devExteriorFootprintProfile
@@ -344,7 +352,7 @@ export function useCutoutRegeneration({
           requestId,
           fingerprint,
           result,
-          modelView.modelId,
+          sessionKey,
         )
       } catch (error) {
         activeRequestIdRef.current = null
@@ -361,7 +369,11 @@ export function useCutoutRegeneration({
           return false
         }
 
-        setCutoutError(formatBooleanCutoutFailure(error, error.diagnostics))
+        const failure = formatBooleanCutoutFailure(error, error.diagnostics)
+        if (error?.objectName) {
+          failure.primary = `Cutout failed for ${error.objectName}`
+        }
+        setCutoutError(failure)
         setDevUndersideFlushDiagnostics(null)
         setCutoutState(
           authoritativeRef.current
@@ -380,8 +392,7 @@ export function useCutoutRegeneration({
       devUndersideStyle,
       devUndersideVerticalDistribution,
       gridfinitySettings,
-      modelView,
-      positionOffset,
+      cutoutObjects,
     ],
   )
 
@@ -407,7 +418,7 @@ export function useCutoutRegeneration({
 
   const startGenerationNow = useCallback(
     (trigger, fingerprint) => {
-      if (!modelView || !fingerprint) {
+      if (!cutoutObjects?.length || !fingerprint) {
         return
       }
 
@@ -450,13 +461,13 @@ export function useCutoutRegeneration({
       const requestId = latestRequestIdRef.current
       void runGeneration(requestId, fingerprint, trigger)
     },
-    [cancelPendingDebounce, isInitializingUploadRef, markActiveJobStale, modelView, runGeneration],
+    [cancelPendingDebounce, isInitializingUploadRef, markActiveJobStale, cutoutObjects, runGeneration],
   )
 
   const scheduleCutoutRegeneration = useCallback(
     (trigger, { debounceMs = debounceMsRef.current } = {}) => {
       const fingerprint = generationFingerprintRef.current
-      if (!modelView || !fingerprint) {
+      if (!cutoutObjects?.length || !fingerprint) {
         return
       }
 
@@ -524,7 +535,7 @@ export function useCutoutRegeneration({
       cancelPendingDebounce,
       isInitializingUploadRef,
       markActiveJobStale,
-      modelView,
+      cutoutObjects,
       startGenerationNow,
     ],
   )
@@ -561,7 +572,7 @@ export function useCutoutRegeneration({
 
   const regenerateCutoutNow = useCallback(async () => {
     const fingerprint = generationFingerprintRef.current
-    if (!modelView || !fingerprint) {
+    if (!cutoutObjects?.length || !fingerprint) {
       return false
     }
 
@@ -570,7 +581,7 @@ export function useCutoutRegeneration({
     latestRequestIdRef.current += 1
     const requestId = latestRequestIdRef.current
     return runGeneration(requestId, fingerprint, 'export-immediate')
-  }, [cancelPendingDebounce, markActiveJobStale, modelView, runGeneration])
+  }, [cancelPendingDebounce, markActiveJobStale, cutoutObjects, runGeneration])
 
   const resetForNewModel = useCallback(() => {
     cancelPendingDebounce()
@@ -587,10 +598,11 @@ export function useCutoutRegeneration({
   }, [cancelPendingDebounce, disposeCurrentResult, markActiveJobStale])
 
   useLayoutEffect(() => {
-    if (!modelView) {
-      modelIdRef.current = null
+    const signature = getCutoutObjectsSignature(cutoutObjects)
+    if (!cutoutObjects?.length) {
+      objectsSignatureRef.current = null
       cancelPendingDebounce()
-      markActiveJobStale('model-cleared')
+      markActiveJobStale('objects-cleared')
       latestRequestIdRef.current += 1
       uploadInitCompletedRef.current = false
       cacheRef.current.clear()
@@ -603,19 +615,18 @@ export function useCutoutRegeneration({
       return
     }
 
-    if (modelView.modelId !== modelIdRef.current) {
-      clearNormalizedCutterCacheForModel(modelIdRef.current)
-      modelIdRef.current = modelView.modelId
-      resetForNewModel()
+    if (signature !== objectsSignatureRef.current) {
+      const previousIds =
+        objectsSignatureRef.current?.split(',').filter(Boolean) ?? []
+      const nextIds = signature.split(',').filter(Boolean)
+      for (const id of previousIds) {
+        if (!nextIds.includes(id)) {
+          clearNormalizedCutterCacheForModel(id)
+        }
+      }
+      objectsSignatureRef.current = signature
     }
-  }, [
-    modelView?.modelId,
-    cancelPendingDebounce,
-    disposeCurrentResult,
-    markActiveJobStale,
-    modelView,
-    resetForNewModel,
-  ])
+  }, [cutoutObjects, cancelPendingDebounce, disposeCurrentResult, markActiveJobStale])
 
   useEffect(() => {
     return onCameraInteractionEnd(() => {
@@ -623,21 +634,21 @@ export function useCutoutRegeneration({
     })
   }, [flushPendingApply])
 
-  const showUploadedModel = modelView != null
+  const showUploadedModel = cutoutObjects?.length > 0
   const showBinShellGuide =
-    modelView != null && (!hasValidCutoutForModel || isCutoutStale)
-  const showBooleanCutoutResult = hasValidCutoutForModel
+    cutoutObjects?.length > 0 && (!hasValidCutoutResult || isCutoutStale)
+  const showBooleanCutoutResult = hasValidCutoutResult
 
   const cutoutStatusMessage = useMemo(() => {
     if (cutoutState === CutoutLifecycleState.ERROR) {
       return 'Cutout failed'
     }
     if (cutoutState === CutoutLifecycleState.GENERATING) {
-      return hasValidCutoutForModel ? 'Updating cutout…' : 'Preparing cutout…'
+      return hasValidCutoutResult ? 'Updating cutout…' : 'Preparing cutout…'
     }
     if (
       cutoutState === CutoutLifecycleState.PREVIEW &&
-      !hasValidCutoutForModel
+      !hasValidCutoutResult
     ) {
       return 'Preparing cutout…'
     }
@@ -648,7 +659,7 @@ export function useCutoutRegeneration({
       return 'Cutout ready'
     }
     return null
-  }, [cutoutState, hasValidCutoutForModel, isCutoutStale])
+  }, [cutoutState, hasValidCutoutResult, isCutoutStale])
 
   useEffect(() => {
     if (exportInFlightRef.current) {
@@ -671,20 +682,23 @@ export function useCutoutRegeneration({
   }, [cutoutState, isCutoutStale])
 
   const exportSummary = useMemo(() => {
-    if (!modelView) {
+    if (!cutoutObjects?.length) {
       return null
     }
+
+    const enabledObjects = getEnabledCutoutObjects(cutoutObjects)
+    const primaryObject = enabledObjects[0] ?? cutoutObjects[0]
 
     return buildExportSummary({
       gridX: gridfinitySettings.gridX,
       gridY: gridfinitySettings.gridY,
       authoritativeGeometry: authoritativeRef.current,
       cutoutStatusLabel: exportCutoutStatusLabel,
-      sourceFileName: modelView.sourceFileName,
+      sourceFileName: primaryObject.sourceFileName,
+      enabledObjectCount: enabledObjects.length,
     })
   }, [
-    modelView,
-    modelView?.sourceFileName,
+    cutoutObjects,
     gridfinitySettings.gridX,
     gridfinitySettings.gridY,
     exportCutoutStatusLabel,
@@ -694,9 +708,12 @@ export function useCutoutRegeneration({
   ])
 
   const handleExportStl = useCallback(async () => {
-    if (!modelView || exportInFlightRef.current) {
+    if (!cutoutObjects?.length || exportInFlightRef.current) {
       return
     }
+
+    const enabledObjects = getEnabledCutoutObjects(cutoutObjects)
+    const primaryObject = enabledObjects[0] ?? cutoutObjects[0]
 
     exportInFlightRef.current = true
     setExportFeedback(null)
@@ -750,9 +767,10 @@ export function useCutoutRegeneration({
 
       const { filename } = exportBooleanCutoutStl({
         authoritativeGeometry: authoritativeRef.current,
-        sourceFileName: modelView.sourceFileName,
+        sourceFileName: primaryObject.sourceFileName,
         gridX: gridfinitySettings.gridX,
         gridY: gridfinitySettings.gridY,
+        multiObject: enabledObjects.length > 1,
       })
 
       setExportPhase(ExportPhase.COMPLETE)
@@ -779,12 +797,12 @@ export function useCutoutRegeneration({
     gridfinitySettings.gridX,
     gridfinitySettings.gridY,
     isCutoutStale,
-    modelView,
     regenerateCutoutNow,
+    cutoutObjects,
   ])
 
   const exportStlDisabled =
-    !modelView || isExportInProgress(exportPhase)
+    !cutoutObjects?.length || isExportInProgress(exportPhase)
 
   const exportStlLabel = getExportButtonLabel(exportPhase)
   const exportLoading = isExportInProgress(exportPhase)

@@ -17,6 +17,13 @@ describe('buildExportFilename', () => {
     )
   })
 
+  it('builds multi-object cutout filenames', () => {
+    assert.equal(
+      buildExportFilename('ignored.stl', 2, 3, { multiObject: true }),
+      'gridfinity_2x3_multi-cutout.stl',
+    )
+  })
+
   it('falls back when the model name has no usable stem', () => {
     assert.equal(buildExportFilename('', 2, 2), 'gridfinity_2x2_cutout.stl')
     assert.equal(buildExportFilename('   ', 2, 2), 'gridfinity_2x2_cutout.stl')

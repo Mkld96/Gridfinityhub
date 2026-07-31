@@ -127,6 +127,13 @@
   cursor: not-allowed;
 }
 
+.gridfinity-settings__warning {
+  margin: 4px 0 0;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--color-warning, #c97a00);
+}
+
 .gridfinity-settings__group-label {
   font-size: 10px;
   font-weight: 600;

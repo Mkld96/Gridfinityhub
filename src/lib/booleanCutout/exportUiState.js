@@ -1,5 +1,6 @@
 import { formatMm } from '../gridfinity/formatMillimeters.js'
 import { buildExportFilename } from './buildExportFilename.js'
+import { getEnabledCutoutObjects } from '../cutoutObjects/cutoutObjectState.js'
 import { computeExportMeshDimensionsMm } from './computeExportMeshDimensions.js'
 
 export const ExportPhase = {
@@ -50,6 +51,7 @@ export function buildExportSummary({
   authoritativeGeometry,
   cutoutStatusLabel,
   sourceFileName,
+  enabledObjectCount = 1,
 }) {
   const dimensions = computeExportMeshDimensionsMm(authoritativeGeometry)
 
@@ -60,6 +62,9 @@ export function buildExportSummary({
       : '—',
     cutoutStatusLabel: normalizeCutoutStatusLabel(cutoutStatusLabel),
     formatLabel: 'STL',
-    filenameLabel: buildExportFilename(sourceFileName, gridX, gridY),
+    objectsLabel: String(Math.max(1, enabledObjectCount)),
+    filenameLabel: buildExportFilename(sourceFileName, gridX, gridY, {
+      multiObject: enabledObjectCount > 1,
+    }),
   }
 }

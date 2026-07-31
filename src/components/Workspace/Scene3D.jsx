@@ -7,27 +7,27 @@ import BooleanCutoutMesh from './BooleanCutoutMesh.jsx'
 import BinShellGuide from './BinShellGuide.jsx'
 import SceneEnvironment from './SceneEnvironment.jsx'
 import WorkspaceOrbitControls from './WorkspaceOrbitControls.jsx'
+import { cutoutObjectToModelView } from '../../lib/cutoutObjects/cutoutObjectState.js'
 
 function Scene3D({
-  modelView,
-  positionOffset,
-  binPlacement,
+  sceneObjects = [],
+  sharedBinPlacement,
+  selectedObject,
   cameraFitKey = 0,
   onHorizontalOffsetChange,
   onObjectRecessChange,
-  modelTransformSelected,
-  onSelectModelTransform,
-  onDeselectModelTransform,
+  onSelectObject,
   showUploadedModel = false,
   showBinShellGuide = false,
   showBooleanCutoutResult = false,
   booleanCutoutRenderGeometry = null,
 }) {
-  const handlePointerMissed = useCallback(() => {
-    if (modelView) {
-      onDeselectModelTransform?.()
-    }
-  }, [modelView, onDeselectModelTransform])
+  const handlePointerMissed = useCallback(() => {}, [])
+
+  const selectedModelView = selectedObject
+    ? cutoutObjectToModelView(selectedObject)
+    : null
+  const selectedSceneEntry = sceneObjects.find((entry) => entry.isSelected)
 
   return (
     <Canvas
@@ -40,42 +40,47 @@ function Scene3D({
     >
       <SceneEnvironment />
       <SlicerGrid />
-      {modelView ? (
+      {sceneObjects.length > 0 ? (
         <>
-          {showBinShellGuide && binPlacement ? (
+          {showBinShellGuide && sharedBinPlacement ? (
             <BinShellGuide
-              widthMm={binPlacement.widthMm}
-              depthMm={binPlacement.depthMm}
-              heightMm={binPlacement.heightMm}
-              baseHeightMm={binPlacement.baseHeightMm}
+              widthMm={sharedBinPlacement.widthMm}
+              depthMm={sharedBinPlacement.depthMm}
+              heightMm={sharedBinPlacement.heightMm}
+              baseHeightMm={sharedBinPlacement.baseHeightMm}
             />
           ) : null}
-          {showUploadedModel ? (
-            <UploadedModel
-              key={`model-${modelView.modelId}`}
-              modelId={modelView.modelId}
-              geometry={modelView.geometry}
-              autoOrientation={modelView.autoOrientation}
-              userRotation={modelView.userRotation}
-              positionOffset={positionOffset}
-              binPlacement={binPlacement}
-              onHorizontalOffsetChange={onHorizontalOffsetChange}
-              onObjectRecessChange={onObjectRecessChange}
-              transformSelected={modelTransformSelected}
-              onSelectTransform={onSelectModelTransform}
-            />
-          ) : null}
+          {showUploadedModel
+            ? sceneObjects.map(({ object, binPlacement, positionOffset, isSelected, guideVisible }) => (
+                <UploadedModel
+                  key={`model-${object.id}`}
+                  modelId={object.id}
+                  geometry={object.geometry}
+                  autoOrientation={object.autoOrientation}
+                  userRotation={object.userRotation}
+                  positionOffset={positionOffset}
+                  binPlacement={binPlacement}
+                  onHorizontalOffsetChange={onHorizontalOffsetChange}
+                  onObjectRecessChange={onObjectRecessChange}
+                  isSelected={isSelected}
+                  guideVisible={guideVisible}
+                  onSelect={() => onSelectObject?.(object.id)}
+                />
+              ))
+            : null}
           {showBooleanCutoutResult && booleanCutoutRenderGeometry ? (
             <BooleanCutoutMesh geometry={booleanCutoutRenderGeometry} />
           ) : null}
-          <FitCameraToModel
-            geometry={modelView.geometry}
-            autoOrientation={modelView.autoOrientation}
-            userRotation={modelView.userRotation}
-            positionOffset={positionOffset}
-            fitKey={cameraFitKey}
-            binPlacement={binPlacement}
-          />
+          {selectedModelView && selectedSceneEntry ? (
+            <FitCameraToModel
+              geometry={selectedModelView.geometry}
+              autoOrientation={selectedModelView.autoOrientation}
+              userRotation={selectedModelView.userRotation}
+              positionOffset={selectedSceneEntry.positionOffset}
+              fitKey={cameraFitKey}
+              binPlacement={sharedBinPlacement}
+            />
+          ) : null}
         </>
       ) : null}
       <WorkspaceOrbitControls />

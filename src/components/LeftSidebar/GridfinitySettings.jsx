@@ -5,6 +5,7 @@ import {
   commitGridCellDraft,
 } from '../../lib/gridfinity/gridCellCount.js'
 import { formatMm } from '../../lib/gridfinity/formatMillimeters.js'
+import CutoutObjectsPanel from './CutoutObjectsPanel.jsx'
 import './GridfinitySettings.css'
 
 function clampMm(value, min = 1) {
@@ -92,6 +93,14 @@ export default function GridfinitySettings({
   onResetPreviewObjectRecess,
   onResetPreviewClearance,
   onUseRecommendedGridSize,
+  cutoutObjects = [],
+  selectedObjectId,
+  onSelectObject,
+  onToggleObjectVisible,
+  onToggleObjectEnabled,
+  onDeleteObject,
+  onAddModel,
+  objectsOutsideBin = [],
 }) {
   function update(field, rawValue, { debounceKind = 'default' } = {}) {
     onChange(
@@ -163,6 +172,13 @@ export default function GridfinitySettings({
         >
           Use recommended size
         </button>
+        {objectsOutsideBin.length > 0 ? (
+          <p className="gridfinity-settings__warning" role="status">
+            {objectsOutsideBin.length === 1
+              ? `${objectsOutsideBin[0].name} extends outside the bin.`
+              : `${objectsOutsideBin.length} objects extend outside the bin.`}
+          </p>
+        ) : null}
       </div>
 
       <div className="gridfinity-settings__control">
@@ -265,6 +281,24 @@ export default function GridfinitySettings({
           Suggested {formatMm(settings.suggestedPreviewClearanceMm)} mm
         </button>
       </div>
+
+      <details className="gridfinity-settings__advanced">
+        <summary className="gridfinity-settings__advanced-summary">
+          Advanced settings
+        </summary>
+        <div className="gridfinity-settings__advanced-body">
+          <CutoutObjectsPanel
+            disabled={disabled}
+            objects={cutoutObjects}
+            selectedObjectId={selectedObjectId}
+            onSelectObject={onSelectObject}
+            onToggleVisible={onToggleObjectVisible}
+            onToggleEnabled={onToggleObjectEnabled}
+            onDeleteObject={onDeleteObject}
+            onAddModel={onAddModel}
+          />
+        </div>
+      </details>
 
       <details className="gridfinity-settings__advanced">
         <summary className="gridfinity-settings__advanced-summary">

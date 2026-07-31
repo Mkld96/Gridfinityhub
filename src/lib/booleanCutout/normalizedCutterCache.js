@@ -25,15 +25,26 @@ export function clearNormalizedCutterCache() {
   normalizedByModelKey.clear()
 }
 
-function buildCacheKey(modelId, viewRevision) {
-  return `${modelId}:${viewRevision ?? 0}`
+const _scaleMatrix = new THREE.Matrix4()
+
+function buildCacheKey(modelId, viewRevision, scale = null) {
+  if (!scale || (scale.x === 1 && scale.y === 1 && scale.z === 1)) {
+    return `${modelId}:${viewRevision ?? 0}`
+  }
+  return `${modelId}:${viewRevision ?? 0}:${scale.x}:${scale.y}:${scale.z}`
 }
 
 /**
  * Weld/repair once per model orientation; reuse for placement-only changes.
  */
-export function getOrCreateNormalizedCutterMesh(geometry, quaternion, modelId, viewRevision) {
-  const cacheKey = buildCacheKey(modelId, viewRevision)
+export function getOrCreateNormalizedCutterMesh(
+  geometry,
+  quaternion,
+  modelId,
+  viewRevision,
+  scale = null,
+) {
+  const cacheKey = buildCacheKey(modelId, viewRevision, scale)
   const cached = normalizedByModelKey.get(cacheKey)
   if (cached) {
     return cached
@@ -43,6 +54,14 @@ export function getOrCreateNormalizedCutterMesh(geometry, quaternion, modelId, v
   _pivotMatrix.makeTranslation(pivotOffset.x, pivotOffset.y, pivotOffset.z)
   _rotationMatrix.makeRotationFromQuaternion(quaternion)
   _localMatrix.copy(_pivotMatrix).multiply(_rotationMatrix)
+
+  const sx = scale?.x ?? 1
+  const sy = scale?.y ?? 1
+  const sz = scale?.z ?? 1
+  if (sx !== 1 || sy !== 1 || sz !== 1) {
+    _scaleMatrix.makeScale(sx, sy, sz)
+    _localMatrix.multiply(_scaleMatrix)
+  }
 
   const flipWinding = _localMatrix.determinant() < 0
   const baked = geometry.clone()

@@ -21,6 +21,14 @@ export default function LeftSidebar({
   onResetPreviewObjectRecess,
   onResetPreviewClearance,
   onUseRecommendedGridSize,
+  cutoutObjects = [],
+  selectedObjectId,
+  onSelectObject,
+  onToggleObjectVisible,
+  onToggleObjectEnabled,
+  onDeleteObject,
+  onAddModel,
+  objectsOutsideBin = [],
   devUndersideStyle,
   onDevUndersideStyleChange,
   devExteriorFootprintProfile,
@@ -41,7 +49,7 @@ export default function LeftSidebar({
       <div className="sidebar__content">
         <section className="sidebar__section">
           <h3 className="sidebar__section-title">Model</h3>
-          <UploadStlButton onStlLoaded={onStlLoaded} />
+          <UploadStlButton onStlLoaded={onStlLoaded} disabled={hasModel} />
         </section>
         <section className="sidebar__section">
           <h3 className="sidebar__section-title">Placement</h3>
@@ -64,6 +72,14 @@ export default function LeftSidebar({
             onResetPreviewObjectRecess={onResetPreviewObjectRecess}
             onResetPreviewClearance={onResetPreviewClearance}
             onUseRecommendedGridSize={onUseRecommendedGridSize}
+            cutoutObjects={cutoutObjects}
+            selectedObjectId={selectedObjectId}
+            onSelectObject={onSelectObject}
+            onToggleObjectVisible={onToggleObjectVisible}
+            onToggleObjectEnabled={onToggleObjectEnabled}
+            onDeleteObject={onDeleteObject}
+            onAddModel={onAddModel}
+            objectsOutsideBin={objectsOutsideBin}
           />
         </section>
         {showGridfinityDevTools ? (

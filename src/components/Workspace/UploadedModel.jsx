@@ -34,8 +34,6 @@ import {
 import { clampPreviewObjectRecessMm } from '../../lib/gridfinity/previewObjectRecess.js'
 import { computePlacementGroupYFromRecessMm } from '../../lib/gridfinity/centerInBin.js'
 
-const noopRaycast = () => {}
-
 function UploadedModel({
   modelId,
   geometry,
@@ -45,6 +43,9 @@ function UploadedModel({
   binPlacement,
   onHorizontalOffsetChange,
   onObjectRecessChange,
+  isSelected = false,
+  guideVisible = true,
+  onSelect,
 }) {
   const objectPlacementGroupRef = useRef(null)
   const [placementTarget, setPlacementTarget] = useState(null)
@@ -63,13 +64,13 @@ function UploadedModel({
   }, [])
 
   const material = useMemo(
-    () => createObjectGuideMaterial(),
-    [modelId],
+    () => createObjectGuideMaterial({ selected: isSelected }),
+    [modelId, isSelected],
   )
 
   const wireframeMaterial = useMemo(
-    () => createObjectGuideWireframeMaterial(),
-    [modelId],
+    () => createObjectGuideWireframeMaterial({ selected: isSelected }),
+    [modelId, isSelected],
   )
 
   const edgesGeometry = useMemo(
@@ -182,7 +183,15 @@ function UploadedModel({
     modelId,
   ])
 
-  const shouldShowGizmo = Boolean(placementTarget)
+  const shouldShowGizmo = Boolean(placementTarget) && isSelected
+
+  const handleGuidePointerDown = useCallback(
+    (event) => {
+      event.stopPropagation()
+      onSelect?.()
+    },
+    [onSelect],
+  )
 
   useLayoutEffect(() => {
     if (dragSessionRef.current) {
@@ -433,6 +442,10 @@ function UploadedModel({
 
   const showVerticalAxis = Boolean(binPlacement)
 
+  if (!guideVisible) {
+    return null
+  }
+
   return (
     <>
       <group
@@ -448,13 +461,12 @@ function UploadedModel({
             geometry={geometry}
             material={material}
             renderOrder={1}
-            raycast={noopRaycast}
+            onPointerDown={handleGuidePointerDown}
           />
           <lineSegments
             geometry={edgesGeometry}
             material={wireframeMaterial}
             renderOrder={2}
-            raycast={noopRaycast}
           />
         </group>
       </group>

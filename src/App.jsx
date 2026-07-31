@@ -3,23 +3,14 @@ import TopBar from './components/TopBar/TopBar.jsx'
 import LeftSidebar from './components/LeftSidebar/LeftSidebar.jsx'
 import RightSidebar from './components/RightSidebar/RightSidebar.jsx'
 import Workspace from './components/Workspace/Workspace.jsx'
-import {
-  createModelId,
-  createModelViewState,
-  getCombinedRotation,
-  resetModelRotation,
-  rotateUserModel90,
-} from './lib/modelOrientation/modelView.js'
 import { resolveModelPlacement } from './lib/modelOrientation/resolveModelPlacement.js'
 import { computePreviewBinSpec } from './lib/gridfinity/previewBinDimensions.js'
 import { clampPreviewClearanceMm } from './lib/gridfinity/previewClearance.js'
-import {
-  clampHorizontalPositionOffset,
-} from './lib/gridfinity/previewPlacementBounds.js'
+import { clampHorizontalPositionOffset } from './lib/gridfinity/previewPlacementBounds.js'
 import {
   DEFAULT_GRIDFINITY_SETTINGS,
   gridfinitySettingsFromModel,
-  mergeGridfinitySettingsFromModelView,
+  mergeGridfinitySettingsFromCutoutObjects,
   refreshPreviewPlacementFields,
 } from './lib/gridfinity/gridfinitySettingsState.js'
 import { clampGridCellCount } from './lib/gridfinity/gridCellCount.js'
@@ -32,19 +23,36 @@ import { roundMillimetersForDisplay } from './lib/gridfinity/formatMillimeters.j
 import { useCutoutRegeneration } from './hooks/useCutoutRegeneration.js'
 import { CutoutLifecycleState } from './lib/booleanCutout/cutoutRegenerationConstants.js'
 import { perfMark } from './lib/performance/uploadCutoutPerf.js'
+import {
+  computeObjectBinPlacement,
+  computeSharedBinPlacement,
+  listObjectsOutsideBin,
+  recommendGridfinitySizeFromObjects,
+  computeCombinedDimensionsNumeric,
+} from './lib/cutoutObjects/combinedObjectBounds.js'
+import { computeInitialPositionForNewObject } from './lib/cutoutObjects/placementForNewObject.js'
+import {
+  createCutoutObjectFromLoad,
+  cutoutObjectToModelView,
+  getObjectRotation,
+  getSelectedCutoutObject,
+  removeCutoutObject,
+  resetCutoutObjectRotation,
+  rotateCutoutObject90,
+  updateCutoutObject,
+} from './lib/cutoutObjects/cutoutObjectState.js'
 import './App.css'
 
 const ZERO_OFFSET = { x: 0, y: 0, z: 0 }
 const GRIDFINITY_DEV_TOOLS_ENABLED = isGridfinityDevToolsEnabled()
 
 function App() {
-  const [modelView, setModelView] = useState(null)
+  const [cutoutObjects, setCutoutObjects] = useState([])
+  const [selectedObjectId, setSelectedObjectId] = useState(null)
   const [gridfinitySettings, setGridfinitySettings] = useState(
     DEFAULT_GRIDFINITY_SETTINGS,
   )
-  const [positionOffset, setPositionOffset] = useState(ZERO_OFFSET)
   const [cameraFitRevision, setCameraFitRevision] = useState(0)
-  const [modelTransformSelected, setModelTransformSelected] = useState(false)
   const [devUndersideStyle, setDevUndersideStyle] = useState('detailed')
   const [devExteriorFootprintProfile, setDevExteriorFootprintProfile] = useState(
     DEFAULT_EXTERIOR_FOOTPRINT_PROFILE,
@@ -57,150 +65,201 @@ function App() {
   const [devSlopeInsetPerSide, setDevSlopeInsetPerSide] = useState(
     DEFAULT_SLOPE_INSET_PER_SIDE_MM,
   )
-  const loadedModelIdRef = useRef(null)
-  const ownedModelResourcesRef = useRef(null)
+  const ownedObjectResourcesRef = useRef(new Map())
   const isInitializingUploadRef = useRef(false)
 
-  const handleStlLoaded = useCallback((loadResult) => {
-    const modelId = createModelId()
-    const nextModelView = createModelViewState(loadResult.geometry, {
-      modelId,
-      sourceObjectUrl: loadResult.objectUrl,
-      sourceFileName: loadResult.fileName,
-    })
-    const nextSettings = gridfinitySettingsFromModel(nextModelView)
-    const rotation = getCombinedRotation(
-      nextModelView.autoOrientation,
-      nextModelView.userRotation,
+  const selectedObject = useMemo(
+    () => getSelectedCutoutObject(cutoutObjects, selectedObjectId),
+    [cutoutObjects, selectedObjectId],
+  )
+
+  const hasModel = cutoutObjects.length > 0
+
+  const sharedBinPlacement = useMemo(
+    () => computeSharedBinPlacement(cutoutObjects, gridfinitySettings),
+    [
+      cutoutObjects,
+      gridfinitySettings.gridX,
+      gridfinitySettings.gridY,
+      gridfinitySettings.previewClearanceMm,
+      gridfinitySettings.previewWallHeightMm,
+      gridfinitySettings.previewObjectRecessMm,
+    ],
+  )
+
+  const combinedRecommendation = useMemo(() => {
+    if (!sharedBinPlacement || !cutoutObjects.length) {
+      return null
+    }
+    return recommendGridfinitySizeFromObjects(cutoutObjects, sharedBinPlacement)
+  }, [cutoutObjects, sharedBinPlacement])
+
+  const combinedDimensionsNumeric = useMemo(() => {
+    if (!sharedBinPlacement || !cutoutObjects.length) {
+      return null
+    }
+    return (
+      computeCombinedDimensionsNumeric(cutoutObjects, sharedBinPlacement) ??
+      selectedObject?.dimensionsNumeric ??
+      null
     )
+  }, [cutoutObjects, sharedBinPlacement, selectedObject?.dimensionsNumeric])
+
+  const objectsOutsideBin = useMemo(() => {
+    if (!sharedBinPlacement) {
+      return []
+    }
+    return listObjectsOutsideBin(
+      cutoutObjects,
+      sharedBinPlacement,
+      gridfinitySettings.gridX,
+      gridfinitySettings.gridY,
+    )
+  }, [
+    cutoutObjects,
+    sharedBinPlacement,
+    gridfinitySettings.gridX,
+    gridfinitySettings.gridY,
+  ])
+
+  const objectsViewRevisionKey = useMemo(
+    () => cutoutObjects.map((object) => `${object.id}:${object.viewRevision}`).join('|'),
+    [cutoutObjects],
+  )
+
+  const finalizeFirstObjectPlacement = useCallback((object, nextSettings) => {
+    const rotation = getObjectRotation(object)
     const spec = computePreviewBinSpec(
-      nextModelView.dimensionsNumeric,
-      nextModelView.gridfinityRecommendation,
+      object.dimensionsNumeric,
+      object.gridfinityRecommendation,
       {
         gridX: nextSettings.gridX,
         gridY: nextSettings.gridY,
-        previewClearanceMm: nextSettings.previewClearanceMm,
+        previewClearanceMm: object.clearanceMm,
         previewWallHeightMm: nextSettings.previewWallHeightMm,
-        previewObjectRecessMm: nextSettings.previewObjectRecessMm,
-        geometry: nextModelView.geometry,
+        previewObjectRecessMm: object.recessMm,
+        geometry: object.geometry,
         orientationQuaternion: rotation,
       },
     )
     const binPreview = {
       baseHeightMm: spec.baseHeightMm,
       wallHeightMm: spec.wallHeightMm,
-      objectRecessMm: spec.objectRecessMm,
+      objectRecessMm: object.recessMm,
       widthMm: spec.widthMm,
       depthMm: spec.depthMm,
     }
-    const basePosition = resolveModelPlacement(
-      nextModelView.geometry,
-      rotation,
-      binPreview,
-    )
+    const basePosition = resolveModelPlacement(object.geometry, rotation, binPreview)
     const clampedOffset = clampHorizontalPositionOffset(ZERO_OFFSET, {
-      geometry: nextModelView.geometry,
+      geometry: object.geometry,
       quaternion: rotation,
       basePosition,
       binPreview,
-      previewClearanceMm: nextSettings.previewClearanceMm,
+      previewClearanceMm: object.clearanceMm,
     })
 
-    isInitializingUploadRef.current = true
-    loadedModelIdRef.current = modelId
-
-    setModelView(nextModelView)
-    setGridfinitySettings(nextSettings)
-    setPositionOffset(clampedOffset)
-    setCameraFitRevision((key) => key + 1)
-
-    perfMark('upload.model.visible')
+    return {
+      ...object,
+      recessMm: nextSettings.previewObjectRecessMm,
+      clearanceMm: nextSettings.previewClearanceMm,
+      position: { x: clampedOffset.x, y: 0, z: clampedOffset.z },
+    }
   }, [])
 
-  const handleSelectModelTransform = useCallback(() => {
-    setModelTransformSelected(true)
-  }, [])
+  const handleStlLoaded = useCallback(
+    (loadResult) => {
+      let object = createCutoutObjectFromLoad(loadResult)
+      const nextSettings = gridfinitySettingsFromModel(cutoutObjectToModelView(object))
+      object = finalizeFirstObjectPlacement(object, nextSettings)
 
-  const handleDeselectModelTransform = useCallback(() => {
-    setModelTransformSelected(false)
-  }, [])
+      isInitializingUploadRef.current = true
+
+      setCutoutObjects([object])
+      setSelectedObjectId(object.id)
+      setGridfinitySettings(nextSettings)
+      setCameraFitRevision((key) => key + 1)
+
+      perfMark('upload.model.visible')
+    },
+    [finalizeFirstObjectPlacement],
+  )
+
+  const handleAddModel = useCallback(
+    (loadResult) => {
+      const provisionalSettings = {
+        ...gridfinitySettings,
+        previewObjectRecessMm:
+          selectedObject?.recessMm ?? gridfinitySettings.previewObjectRecessMm,
+        previewClearanceMm:
+          selectedObject?.clearanceMm ?? gridfinitySettings.previewClearanceMm,
+      }
+
+      let object = createCutoutObjectFromLoad(loadResult, {
+        previewObjectRecessMm: provisionalSettings.previewObjectRecessMm,
+        previewClearanceMm: provisionalSettings.previewClearanceMm,
+      })
+
+      const sharedPreview = computeSharedBinPlacement(
+        cutoutObjects,
+        provisionalSettings,
+      )
+      const initialPosition = computeInitialPositionForNewObject(
+        cutoutObjects,
+        object,
+        sharedPreview,
+      )
+      object = { ...object, position: initialPosition }
+
+      setCutoutObjects((current) => [...current, object])
+      setSelectedObjectId(object.id)
+      setCameraFitRevision((key) => key + 1)
+    },
+    [
+      cutoutObjects,
+      gridfinitySettings,
+      selectedObject?.clearanceMm,
+      selectedObject?.recessMm,
+    ],
+  )
 
   useEffect(() => {
-    setModelTransformSelected(modelView != null)
-  }, [modelView?.modelId])
+    const owned = ownedObjectResourcesRef.current
+    const currentIds = new Set(cutoutObjects.map((object) => object.id))
 
-  useEffect(() => {
-    const previous = ownedModelResourcesRef.current
-    const next = modelView
-      ? {
-          modelId: modelView.modelId,
-          geometry: modelView.geometry,
-          sourceObjectUrl: modelView.sourceObjectUrl,
-        }
-      : null
-
-    if (previous && (!next || previous.modelId !== next.modelId)) {
-      disposeOwnedModelViewResources(previous)
+    for (const [id, resources] of owned) {
+      if (!currentIds.has(id)) {
+        disposeOwnedModelViewResources(resources)
+        owned.delete(id)
+      }
     }
 
-    ownedModelResourcesRef.current = next
-  }, [modelView?.modelId, modelView?.geometry, modelView?.sourceObjectUrl])
+    for (const object of cutoutObjects) {
+      if (!owned.has(object.id)) {
+        owned.set(object.id, {
+          modelId: object.id,
+          geometry: object.geometry,
+          sourceObjectUrl: object.sourceObjectUrl,
+        })
+      }
+    }
+  }, [cutoutObjects])
 
   useEffect(() => {
-    if (!modelView) {
-      loadedModelIdRef.current = null
+    if (!cutoutObjects.length) {
       return
     }
-
-    if (modelView.viewRevision === 0) {
+    if (cutoutObjects.every((object) => object.viewRevision === 0)) {
       return
     }
 
     setGridfinitySettings((previous) =>
-      mergeGridfinitySettingsFromModelView(previous, modelView),
+      mergeGridfinitySettingsFromCutoutObjects(
+        previous,
+        cutoutObjects,
+        selectedObject,
+      ),
     )
-  }, [modelView?.modelId, modelView?.viewRevision])
-
-  const binPlacement = useMemo(() => {
-    if (!modelView?.dimensionsNumeric || !modelView?.gridfinityRecommendation) {
-      return null
-    }
-
-    const spec = computePreviewBinSpec(
-      modelView.dimensionsNumeric,
-      modelView.gridfinityRecommendation,
-      {
-        gridX: gridfinitySettings.gridX,
-        gridY: gridfinitySettings.gridY,
-        previewClearanceMm: gridfinitySettings.previewClearanceMm,
-        previewWallHeightMm: gridfinitySettings.previewWallHeightMm,
-        previewObjectRecessMm: gridfinitySettings.previewObjectRecessMm,
-        geometry: modelView.geometry,
-        orientationQuaternion: getCombinedRotation(
-          modelView.autoOrientation,
-          modelView.userRotation,
-        ),
-      },
-    )
-
-    return {
-      objectHeightMm: modelView.dimensionsNumeric.y,
-      previewClearanceMm: gridfinitySettings.previewClearanceMm,
-      ...spec,
-    }
-  }, [
-    modelView?.dimensionsNumeric,
-    modelView?.gridfinityRecommendation,
-    modelView?.viewRevision,
-    modelView?.autoOrientation,
-    modelView?.userRotation,
-    modelView?.geometry,
-    gridfinitySettings.previewClearanceMm,
-    gridfinitySettings.previewWallHeightMm,
-    gridfinitySettings.previewObjectRecessMm,
-    gridfinitySettings.gridX,
-    gridfinitySettings.gridY,
-  ])
+  }, [objectsViewRevisionKey, cutoutObjects, selectedObject])
 
   const {
     cutoutState,
@@ -220,9 +279,8 @@ function App() {
     setRegenDebounceKind,
     completeUploadInitialization,
   } = useCutoutRegeneration({
-    modelView,
+    cutoutObjects,
     gridfinitySettings,
-    positionOffset,
     devUndersideStyle,
     devExteriorFootprintProfile,
     devUndersideHeightScale,
@@ -233,11 +291,11 @@ function App() {
   })
 
   useLayoutEffect(() => {
-    if (!isInitializingUploadRef.current || !modelView || !binPlacement) {
+    if (!isInitializingUploadRef.current || !cutoutObjects.length || !sharedBinPlacement) {
       return
     }
     completeUploadInitialization()
-  }, [modelView?.modelId, binPlacement, completeUploadInitialization])
+  }, [cutoutObjects.length, sharedBinPlacement, completeUploadInitialization])
 
   const cutoutStatusTone =
     cutoutState === CutoutLifecycleState.ERROR
@@ -246,95 +304,224 @@ function App() {
         ? 'success'
         : 'info'
 
-  const clampHorizontalOffset = useCallback(
-    (offset) => {
-      if (!modelView) {
+  const clampHorizontalOffsetForObject = useCallback(
+    (object, offset) => {
+      if (!object || !sharedBinPlacement) {
         return ZERO_OFFSET
       }
 
-      const rotation = getCombinedRotation(
-        modelView.autoOrientation,
-        modelView.userRotation,
+      const rotation = getObjectRotation(object)
+      const objectBinPlacement = computeObjectBinPlacement(
+        sharedBinPlacement,
+        object,
       )
       const basePosition = resolveModelPlacement(
-        modelView.geometry,
+        object.geometry,
         rotation,
-        binPlacement,
+        objectBinPlacement,
       )
 
       return clampHorizontalPositionOffset(offset, {
-        geometry: modelView.geometry,
+        geometry: object.geometry,
         quaternion: rotation,
         basePosition,
-        binPreview: binPlacement,
-        previewClearanceMm: gridfinitySettings.previewClearanceMm,
+        binPreview: objectBinPlacement,
+        previewClearanceMm: object.clearanceMm,
       })
     },
-    [modelView, binPlacement, gridfinitySettings.previewClearanceMm],
+    [sharedBinPlacement],
   )
 
   useEffect(() => {
-    if (!modelView || !binPlacement || isInitializingUploadRef.current) {
+    if (!selectedObject || !sharedBinPlacement || isInitializingUploadRef.current) {
       return
     }
 
-    setPositionOffset((current) => clampHorizontalOffset(current))
+    setCutoutObjects((current) =>
+      current.map((object) => {
+        if (object.id !== selectedObject.id) {
+          return object
+        }
+        const clamped = clampHorizontalOffsetForObject(object, object.position)
+        if (
+          clamped.x === object.position.x &&
+          clamped.z === object.position.z
+        ) {
+          return object
+        }
+        return {
+          ...object,
+          position: { ...object.position, x: clamped.x, z: clamped.z },
+        }
+      }),
+    )
   }, [
-    modelView?.viewRevision,
-    binPlacement?.widthMm,
-    binPlacement?.depthMm,
-    binPlacement?.wallHeightMm,
-    gridfinitySettings.previewClearanceMm,
-    gridfinitySettings.previewObjectRecessMm,
-    clampHorizontalOffset,
-    modelView,
-    binPlacement,
+    selectedObject?.id,
+    selectedObject?.viewRevision,
+    sharedBinPlacement?.widthMm,
+    sharedBinPlacement?.depthMm,
+    sharedBinPlacement?.wallHeightMm,
+    selectedObject?.clearanceMm,
+    selectedObject?.recessMm,
+    clampHorizontalOffsetForObject,
+    selectedObject,
+    sharedBinPlacement,
   ])
+
+  const patchSelectedObject = useCallback((patch) => {
+    setCutoutObjects((current) =>
+      updateCutoutObject(current, selectedObjectId, patch),
+    )
+  }, [selectedObjectId])
+
+  const handleSelectObject = useCallback(
+    (objectId) => {
+      const object = cutoutObjects.find((entry) => entry.id === objectId)
+      if (!object) {
+        return
+      }
+
+      setSelectedObjectId(objectId)
+      setGridfinitySettings((previous) =>
+        refreshPreviewPlacementFields(
+          {
+            ...previous,
+            previewObjectRecessMm: object.recessMm,
+            previewClearanceMm: object.clearanceMm,
+          },
+          cutoutObjectToModelView(object),
+        ),
+      )
+    },
+    [cutoutObjects],
+  )
+
+  const handleToggleObjectVisible = useCallback((objectId) => {
+    setCutoutObjects((current) =>
+      current.map((object) =>
+        object.id === objectId ? { ...object, visible: object.visible === false } : object,
+      ),
+    )
+  }, [])
+
+  const handleToggleObjectEnabled = useCallback((objectId) => {
+    setRegenDebounceKind('discrete')
+    setCutoutObjects((current) =>
+      current.map((object) =>
+        object.id === objectId ? { ...object, enabled: object.enabled === false } : object,
+      ),
+    )
+  }, [setRegenDebounceKind])
+
+  const handleDeleteObject = useCallback(
+    (objectId) => {
+      setRegenDebounceKind('discrete')
+      setCutoutObjects((current) => {
+        const next = removeCutoutObject(current, objectId)
+        if (next.length === 0) {
+          setSelectedObjectId(null)
+          setGridfinitySettings(DEFAULT_GRIDFINITY_SETTINGS)
+          return next
+        }
+
+        if (selectedObjectId === objectId) {
+          const nextSelected = next[0]
+          setSelectedObjectId(nextSelected.id)
+          setGridfinitySettings((previous) =>
+            refreshPreviewPlacementFields(
+              {
+                ...previous,
+                previewObjectRecessMm: nextSelected.recessMm,
+                previewClearanceMm: nextSelected.clearanceMm,
+              },
+              cutoutObjectToModelView(nextSelected),
+            ),
+          )
+        }
+        return next
+      })
+    },
+    [selectedObjectId, setRegenDebounceKind],
+  )
 
   const handleHorizontalOffsetChange = useCallback(
     (offset) => {
+      if (!selectedObjectId) {
+        return
+      }
       setRegenDebounceKind('transform')
-      setPositionOffset(clampHorizontalOffset(offset))
+      patchSelectedObject({
+        position: {
+          ...selectedObject?.position,
+          x: offset.x ?? 0,
+          z: offset.z ?? 0,
+        },
+      })
     },
-    [clampHorizontalOffset, setRegenDebounceKind],
+    [patchSelectedObject, selectedObject?.position, selectedObjectId, setRegenDebounceKind],
   )
 
   const handleObjectRecessChange = useCallback(
     (recessMm) => {
+      if (!selectedObject) {
+        return
+      }
       setRegenDebounceKind('transform')
+      patchSelectedObject({ recessMm })
       setGridfinitySettings((current) =>
         refreshPreviewPlacementFields(
           { ...current, previewObjectRecessMm: recessMm },
-          modelView,
+          cutoutObjectToModelView(selectedObject),
         ),
       )
     },
-    [modelView, setRegenDebounceKind],
+    [patchSelectedObject, selectedObject, setRegenDebounceKind],
   )
 
   const handleRotate90 = useCallback(
     (axis) => {
+      if (!selectedObject) {
+        return
+      }
       setRegenDebounceKind('discrete')
-      setModelView((current) =>
-        current ? rotateUserModel90(current, axis) : current,
+      setCutoutObjects((current) =>
+        current.map((object) => {
+          if (object.id !== selectedObject.id) {
+            return object
+          }
+          const rotated = rotateCutoutObject90(object, axis)
+          const clamped = clampHorizontalOffsetForObject(rotated, rotated.position)
+          return {
+            ...rotated,
+            position: { ...rotated.position, x: clamped.x, z: clamped.z },
+          }
+        }),
       )
-      setPositionOffset((current) => clampHorizontalOffset(current))
       setCameraFitRevision((key) => key + 1)
     },
-    [clampHorizontalOffset, setRegenDebounceKind],
+    [clampHorizontalOffsetForObject, selectedObject, setRegenDebounceKind],
   )
 
   const handleCenterModel = useCallback(() => {
-    setPositionOffset(ZERO_OFFSET)
-  }, [])
+    if (!selectedObject) {
+      return
+    }
+    patchSelectedObject({ position: ZERO_OFFSET })
+  }, [patchSelectedObject, selectedObject])
 
   const handleResetPlacement = useCallback(() => {
-    setModelView((current) =>
-      current ? resetModelRotation(current) : current,
+    if (!selectedObject) {
+      return
+    }
+    setCutoutObjects((current) =>
+      current.map((object) =>
+        object.id === selectedObject.id
+          ? { ...resetCutoutObjectRotation(object), position: ZERO_OFFSET }
+          : object,
+      ),
     )
-    setPositionOffset(ZERO_OFFSET)
     setCameraFitRevision((key) => key + 1)
-  }, [])
+  }, [selectedObject])
 
   const handleResetPreviewWallHeight = useCallback(() => {
     setRegenDebounceKind('discrete')
@@ -346,44 +533,65 @@ function App() {
             current.suggestedWallHeightMm,
           ),
         },
-        modelView,
+        cutoutObjectToModelView(selectedObject),
       ),
     )
-  }, [modelView, setRegenDebounceKind])
+  }, [selectedObject, setRegenDebounceKind])
 
   const handleResetPreviewObjectRecess = useCallback(() => {
+    if (!selectedObject) {
+      return
+    }
     setRegenDebounceKind('discrete')
+    const nextRecess = roundMillimetersForDisplay(
+      gridfinitySettings.suggestedObjectRecessMm,
+    )
+    patchSelectedObject({ recessMm: nextRecess })
     setGridfinitySettings((current) =>
       refreshPreviewPlacementFields(
         {
           ...current,
-          previewObjectRecessMm: roundMillimetersForDisplay(
-            current.suggestedObjectRecessMm,
-          ),
+          previewObjectRecessMm: nextRecess,
         },
-        modelView,
+        cutoutObjectToModelView(selectedObject),
       ),
     )
-  }, [modelView, setRegenDebounceKind])
+  }, [
+    gridfinitySettings.suggestedObjectRecessMm,
+    patchSelectedObject,
+    selectedObject,
+    setRegenDebounceKind,
+  ])
 
   const handleResetPreviewClearance = useCallback(() => {
+    if (!selectedObject) {
+      return
+    }
     setRegenDebounceKind('discrete')
+    const nextClearance = roundMillimetersForDisplay(
+      gridfinitySettings.suggestedPreviewClearanceMm,
+    )
+    patchSelectedObject({ clearanceMm: nextClearance })
     setGridfinitySettings((current) =>
       refreshPreviewPlacementFields(
         {
           ...current,
-          previewClearanceMm: roundMillimetersForDisplay(
-            current.suggestedPreviewClearanceMm,
-          ),
+          previewClearanceMm: nextClearance,
         },
-        modelView,
+        cutoutObjectToModelView(selectedObject),
       ),
     )
-  }, [modelView, setRegenDebounceKind])
+  }, [
+    gridfinitySettings.suggestedPreviewClearanceMm,
+    patchSelectedObject,
+    selectedObject,
+    setRegenDebounceKind,
+  ])
 
   const handleGridfinitySettingsChange = useCallback(
     (next, { debounceKind = 'default' } = {}) => {
       setRegenDebounceKind(debounceKind)
+
       setGridfinitySettings((current) => {
         const merged = { ...current, ...next }
         if (next.gridX !== undefined) {
@@ -400,10 +608,28 @@ function App() {
               : merged.previewClearanceMm,
           ),
         }
-        return refreshPreviewPlacementFields(withClearance, modelView)
+        return refreshPreviewPlacementFields(
+          withClearance,
+          cutoutObjectToModelView(selectedObject),
+        )
       })
+
+      if (!selectedObjectId) {
+        return
+      }
+
+      const objectPatch = {}
+      if (next.previewObjectRecessMm !== undefined) {
+        objectPatch.recessMm = next.previewObjectRecessMm
+      }
+      if (next.previewClearanceMm !== undefined) {
+        objectPatch.clearanceMm = clampPreviewClearanceMm(next.previewClearanceMm)
+      }
+      if (Object.keys(objectPatch).length > 0) {
+        patchSelectedObject(objectPatch)
+      }
     },
-    [modelView, setRegenDebounceKind],
+    [patchSelectedObject, selectedObject, selectedObjectId, setRegenDebounceKind],
   )
 
   const handleUseRecommendedGridSize = useCallback(() => {
@@ -416,9 +642,25 @@ function App() {
   }, [setRegenDebounceKind])
 
   const cameraFitKey =
-    (modelView?.modelId ?? 'none') +
+    (selectedObject?.id ?? 'none') +
     ':' +
-    ((modelView?.viewRevision ?? 0) + cameraFitRevision)
+    ((selectedObject?.viewRevision ?? 0) + cameraFitRevision)
+
+  const sceneObjects = useMemo(
+    () =>
+      cutoutObjects.map((object) => ({
+        object,
+        binPlacement: computeObjectBinPlacement(sharedBinPlacement, object),
+        positionOffset: {
+          x: object.position?.x ?? 0,
+          y: object.position?.y ?? 0,
+          z: object.position?.z ?? 0,
+        },
+        isSelected: object.id === selectedObjectId,
+        guideVisible: object.visible !== false,
+      })),
+    [cutoutObjects, selectedObjectId, sharedBinPlacement],
+  )
 
   return (
     <div className="app-shell">
@@ -432,7 +674,7 @@ function App() {
       <div className="app-body">
         <LeftSidebar
           onStlLoaded={handleStlLoaded}
-          hasModel={modelView !== null}
+          hasModel={hasModel}
           onRotate90X={() => handleRotate90('x')}
           onRotate90Y={() => handleRotate90('y')}
           onRotate90Z={() => handleRotate90('z')}
@@ -444,6 +686,14 @@ function App() {
           onResetPreviewObjectRecess={handleResetPreviewObjectRecess}
           onResetPreviewClearance={handleResetPreviewClearance}
           onUseRecommendedGridSize={handleUseRecommendedGridSize}
+          cutoutObjects={cutoutObjects}
+          selectedObjectId={selectedObjectId}
+          onSelectObject={handleSelectObject}
+          onToggleObjectVisible={handleToggleObjectVisible}
+          onToggleObjectEnabled={handleToggleObjectEnabled}
+          onDeleteObject={handleDeleteObject}
+          onAddModel={handleAddModel}
+          objectsOutsideBin={objectsOutsideBin}
           devUndersideStyle={devUndersideStyle}
           onDevUndersideStyleChange={setDevUndersideStyle}
           devExteriorFootprintProfile={devExteriorFootprintProfile}
@@ -459,16 +709,15 @@ function App() {
           devUndersideFlushDiagnostics={devUndersideFlushDiagnostics}
         />
         <Workspace
-          modelView={modelView}
-          positionOffset={positionOffset}
-          binPlacement={binPlacement}
+          hasModel={hasModel}
+          sceneObjects={sceneObjects}
+          sharedBinPlacement={sharedBinPlacement}
+          selectedObject={selectedObject}
           cameraFitKey={cameraFitKey}
           onHorizontalOffsetChange={handleHorizontalOffsetChange}
           onObjectRecessChange={handleObjectRecessChange}
+          onSelectObject={handleSelectObject}
           onStlLoaded={handleStlLoaded}
-          modelTransformSelected={modelTransformSelected}
-          onSelectModelTransform={handleSelectModelTransform}
-          onDeselectModelTransform={handleDeselectModelTransform}
           showUploadedModel={showUploadedModel}
           showBinShellGuide={showBinShellGuide}
           showBooleanCutoutResult={showBooleanCutoutResult}
@@ -478,9 +727,9 @@ function App() {
           cutoutError={cutoutError}
         />
         <RightSidebar
-          hasModel={modelView !== null}
-          dimensionsNumeric={modelView?.dimensionsNumeric ?? null}
-          gridfinityRecommendation={modelView?.gridfinityRecommendation ?? null}
+          hasModel={hasModel}
+          dimensionsNumeric={combinedDimensionsNumeric}
+          gridfinityRecommendation={combinedRecommendation}
         />
       </div>
     </div>

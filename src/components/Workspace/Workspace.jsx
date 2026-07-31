@@ -4,16 +4,15 @@ import WorkspaceCutoutStatus from './WorkspaceCutoutStatus.jsx'
 import './Workspace.css'
 
 export default function Workspace({
-  modelView,
-  positionOffset,
-  binPlacement,
+  hasModel,
+  sceneObjects,
+  sharedBinPlacement,
+  selectedObject,
   cameraFitKey,
   onHorizontalOffsetChange,
   onObjectRecessChange,
+  onSelectObject,
   onStlLoaded,
-  modelTransformSelected,
-  onSelectModelTransform,
-  onDeselectModelTransform,
   showUploadedModel,
   showBinShellGuide,
   showBooleanCutoutResult,
@@ -26,28 +25,26 @@ export default function Workspace({
     <main className="workspace" aria-label="3D workspace">
       <div className="workspace__viewport">
         <Scene3D
-          modelView={modelView}
-          positionOffset={positionOffset}
-          binPlacement={binPlacement}
+          sceneObjects={sceneObjects}
+          sharedBinPlacement={sharedBinPlacement}
+          selectedObject={selectedObject}
           cameraFitKey={cameraFitKey}
           onHorizontalOffsetChange={onHorizontalOffsetChange}
           onObjectRecessChange={onObjectRecessChange}
-          modelTransformSelected={modelTransformSelected}
-          onSelectModelTransform={onSelectModelTransform}
-          onDeselectModelTransform={onDeselectModelTransform}
+          onSelectObject={onSelectObject}
           showUploadedModel={showUploadedModel}
           showBinShellGuide={showBinShellGuide}
           showBooleanCutoutResult={showBooleanCutoutResult}
           booleanCutoutRenderGeometry={booleanCutoutRenderGeometry}
         />
-        {modelView ? (
+        {hasModel ? (
           <WorkspaceCutoutStatus
             message={cutoutStatusMessage}
             tone={cutoutStatusTone}
             error={cutoutError}
           />
         ) : null}
-        {!modelView ? (
+        {!hasModel ? (
           <WorkspaceUploadModal onStlLoaded={onStlLoaded} />
         ) : null}
       </div>

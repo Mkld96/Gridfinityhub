@@ -53,10 +53,15 @@ export function isBooleanCutoutCancelledError(error) {
 }
 
 /**
- * Run block − STL boolean in a Web Worker. Returns a new THREE.BufferGeometry on success.
- * Supersedes and terminates any in-flight worker job.
+ * Run block − cutter(s) boolean in a Web Worker.
+ * Accepts `cutters` array or legacy single `cutter`.
  */
-export function generateBooleanCutout({ block, cutter }) {
+export function generateBooleanCutout({ block, cutter, cutters }) {
+  const cutterList = cutters ?? (cutter ? [cutter] : [])
+  if (cutterList.length === 0) {
+    return Promise.reject(new Error('No cutter meshes to subtract.'))
+  }
+
   cancelActiveBooleanCutout('superseded-by-new-request')
 
   return new Promise((resolve, reject) => {
@@ -129,6 +134,7 @@ export function generateBooleanCutout({ block, cutter }) {
       err.code = failure.code
       err.diagnostics = failure.diagnostics
       err.repairReport = failure.repairReport
+      err.objectName = failure.objectName
       reject(err)
     }
 
@@ -141,20 +147,26 @@ export function generateBooleanCutout({ block, cutter }) {
     currentWorker.addEventListener('message', onMessage)
     currentWorker.addEventListener('error', onError)
 
-    const cutterCopy = {
-      numProp: cutter.numProp ?? 3,
-      vertProperties: cutter.vertProperties.slice(),
-      triVerts: cutter.triVerts.slice(),
-      diagnostics: cutter.diagnostics ?? null,
-    }
+    const cuttersCopy = cutterList.map((item) => ({
+      numProp: item.numProp ?? 3,
+      vertProperties: item.vertProperties.slice(),
+      triVerts: item.triVerts.slice(),
+      diagnostics: item.diagnostics ?? null,
+      objectName: item.objectName ?? item.diagnostics?.objectName ?? null,
+    }))
+
+    const transferables = cuttersCopy.flatMap((item) => [
+      item.vertProperties.buffer,
+      item.triVerts.buffer,
+    ])
 
     currentWorker.postMessage(
       {
         id,
         block,
-        cutter: cutterCopy,
+        cutters: cuttersCopy,
       },
-      [cutterCopy.vertProperties.buffer, cutterCopy.triVerts.buffer],
+      transferables,
     )
   })
 }

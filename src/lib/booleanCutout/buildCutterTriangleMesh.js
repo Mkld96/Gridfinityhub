@@ -1,4 +1,5 @@
 import { resolveModelPlacement } from '../modelOrientation/resolveModelPlacement.js'
+import { getObjectRotation } from '../cutoutObjects/cutoutObjectState.js'
 import {
   buildCutterFromNormalized,
   getOrCreateNormalizedCutterMesh,
@@ -12,7 +13,7 @@ export function buildCutterTriangleMesh(
   quaternion,
   positionOffset,
   binPreview,
-  { modelId, viewRevision } = {},
+  { modelId, viewRevision, scale, objectName } = {},
 ) {
   if (!geometry) {
     throw new Error('No model geometry to cut.')
@@ -32,6 +33,55 @@ export function buildCutterTriangleMesh(
     quaternion,
     modelId,
     viewRevision,
+    scale,
   )
-  return buildCutterFromNormalized(normalized, px, py, pz)
+  const cutter = buildCutterFromNormalized(normalized, px, py, pz)
+  if (objectName) {
+    cutter.objectName = objectName
+    cutter.diagnostics = {
+      ...(cutter.diagnostics ?? {}),
+      objectName,
+    }
+  }
+  return cutter
+}
+
+/**
+ * Build cutter meshes for all enabled cutout objects (main thread).
+ */
+export function buildCuttersForCutoutObjects(cutoutObjects, binPreviewBase) {
+  const cutters = []
+
+  for (const object of cutoutObjects ?? []) {
+    if (!object.enabled || !object.geometry) {
+      continue
+    }
+
+    const rotation = getObjectRotation(object)
+    const binPreview = {
+      ...binPreviewBase,
+      objectRecessMm: object.recessMm,
+    }
+
+    try {
+      const cutter = buildCutterTriangleMesh(
+        object.geometry,
+        rotation,
+        object.position,
+        binPreview,
+        {
+          modelId: object.id,
+          viewRevision: object.viewRevision,
+          scale: object.scale,
+          objectName: object.name,
+        },
+      )
+      cutters.push(cutter)
+    } catch (error) {
+      error.objectName = object.name
+      throw error
+    }
+  }
+
+  return cutters
 }
