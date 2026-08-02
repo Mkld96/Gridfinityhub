@@ -16,6 +16,7 @@ const _cross = new THREE.Vector3()
 
 /**
  * Position-only weld, optional small-hole repair, cleanup, and Manifold buffers.
+ * Exact export / boolean preparation only — never used for editor display meshes.
  */
 export function prepareCutterMeshFromGeometry(
   bakedGeometry,

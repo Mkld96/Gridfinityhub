@@ -23,12 +23,36 @@ export default function LeftSidebar({
   onUseRecommendedGridSize,
   cutoutObjects = [],
   selectedObjectId,
+  selectedObjectIds = [],
   onSelectObject,
+  onSelectAllObjects,
+  onClearSelection,
   onToggleObjectVisible,
   onToggleObjectEnabled,
   onDeleteObject,
   onAddModel,
-  objectsOutsideBin = [],
+  onCopySelectedModel,
+  onPasteModel,
+  canCopySelectedModel = false,
+  canPasteModel = false,
+  modelCopyPasteEnabled = false,
+  onMultipleObjectsPanelOpenChange,
+  arrangeMeasurements = null,
+  snapAlignmentEnabled = true,
+  onSnapAlignmentEnabledChange,
+  moveSelectionTogether = false,
+  onMoveSelectionTogetherChange,
+  onAlignObjects,
+  onDistributeEqualCenters,
+  onDistributeEqualGaps,
+  onApplyExactGap,
+  placementWarnings = [],
+  highlightManualGridControls = false,
+  accurateBackgroundModel = true,
+  onAccurateBackgroundModelChange,
+  showInstantCutouts = true,
+  onShowInstantCutoutsChange,
+  instantPreviewStatusByObjectId = {},
   devUndersideStyle,
   onDevUndersideStyleChange,
   devExteriorFootprintProfile,
@@ -74,12 +98,36 @@ export default function LeftSidebar({
             onUseRecommendedGridSize={onUseRecommendedGridSize}
             cutoutObjects={cutoutObjects}
             selectedObjectId={selectedObjectId}
+            selectedObjectIds={selectedObjectIds}
             onSelectObject={onSelectObject}
+            onSelectAllObjects={onSelectAllObjects}
+            onClearSelection={onClearSelection}
             onToggleObjectVisible={onToggleObjectVisible}
             onToggleObjectEnabled={onToggleObjectEnabled}
             onDeleteObject={onDeleteObject}
             onAddModel={onAddModel}
-            objectsOutsideBin={objectsOutsideBin}
+            onCopySelectedModel={onCopySelectedModel}
+            onPasteModel={onPasteModel}
+            canCopySelectedModel={canCopySelectedModel}
+            canPasteModel={canPasteModel}
+            modelCopyPasteEnabled={modelCopyPasteEnabled}
+            onMultipleObjectsPanelOpenChange={onMultipleObjectsPanelOpenChange}
+            arrangeMeasurements={arrangeMeasurements}
+            snapAlignmentEnabled={snapAlignmentEnabled}
+            onSnapAlignmentEnabledChange={onSnapAlignmentEnabledChange}
+            moveSelectionTogether={moveSelectionTogether}
+            onMoveSelectionTogetherChange={onMoveSelectionTogetherChange}
+            onAlignObjects={onAlignObjects}
+            onDistributeEqualCenters={onDistributeEqualCenters}
+            onDistributeEqualGaps={onDistributeEqualGaps}
+            onApplyExactGap={onApplyExactGap}
+            placementWarnings={placementWarnings}
+            highlightManualGridControls={highlightManualGridControls}
+            accurateBackgroundModel={accurateBackgroundModel}
+            onAccurateBackgroundModelChange={onAccurateBackgroundModelChange}
+            showInstantCutouts={showInstantCutouts}
+            onShowInstantCutoutsChange={onShowInstantCutoutsChange}
+            instantPreviewStatusByObjectId={instantPreviewStatusByObjectId}
           />
         </section>
         {showGridfinityDevTools ? (

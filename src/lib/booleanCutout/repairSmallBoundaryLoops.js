@@ -164,6 +164,13 @@ export function repairSmallBoundaryLoops(
       'This STL contains openings that cannot be repaired safely automatically.',
     )
     error.repairReport = report
+    if (import.meta.env?.DEV || import.meta.env?.VITE_GRIDFINITY_DIAGNOSTICS === '1') {
+      console.warn('[exact-cutter] preparation-failed', {
+        message: error.message,
+        boundaryEdgeCount: afterEdges.boundaryEdgeCount,
+        nonManifoldEdgeCount: afterEdges.nonManifoldEdgeCount,
+      })
+    }
     throw error
   }
 

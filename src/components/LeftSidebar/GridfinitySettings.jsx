@@ -6,7 +6,19 @@ import {
 } from '../../lib/gridfinity/gridCellCount.js'
 import { formatMm } from '../../lib/gridfinity/formatMillimeters.js'
 import CutoutObjectsPanel from './CutoutObjectsPanel.jsx'
+import { setSliderAdjusting } from '../../lib/workspace/editorInteraction.js'
 import './GridfinitySettings.css'
+
+function bindSliderInteractionHandlers() {
+  return {
+    onPointerDown: () => setSliderAdjusting(true),
+    onPointerUp: () => setSliderAdjusting(false),
+    onPointerLeave: () => setSliderAdjusting(false),
+    onBlur: () => setSliderAdjusting(false),
+  }
+}
+
+const sliderInteractionHandlers = bindSliderInteractionHandlers()
 
 function clampMm(value, min = 1) {
   const parsed = Number.parseFloat(String(value))
@@ -95,12 +107,36 @@ export default function GridfinitySettings({
   onUseRecommendedGridSize,
   cutoutObjects = [],
   selectedObjectId,
+  selectedObjectIds = [],
   onSelectObject,
+  onSelectAllObjects,
+  onClearSelection,
   onToggleObjectVisible,
   onToggleObjectEnabled,
   onDeleteObject,
   onAddModel,
-  objectsOutsideBin = [],
+  onCopySelectedModel,
+  onPasteModel,
+  canCopySelectedModel = false,
+  canPasteModel = false,
+  modelCopyPasteEnabled = false,
+  onMultipleObjectsPanelOpenChange,
+  arrangeMeasurements = null,
+  snapAlignmentEnabled = true,
+  onSnapAlignmentEnabledChange,
+  moveSelectionTogether = false,
+  onMoveSelectionTogetherChange,
+  onAlignObjects,
+  onDistributeEqualCenters,
+  onDistributeEqualGaps,
+  onApplyExactGap,
+  placementWarnings = [],
+  highlightManualGridControls = false,
+  accurateBackgroundModel = true,
+  onAccurateBackgroundModelChange,
+  showInstantCutouts = true,
+  onShowInstantCutoutsChange,
+  instantPreviewStatusByObjectId = {},
 }) {
   function update(field, rawValue, { debounceKind = 'default' } = {}) {
     onChange(
@@ -139,10 +175,18 @@ export default function GridfinitySettings({
 
   const suggestedGridX = settings.suggestedGridX ?? settings.gridX
   const suggestedGridY = settings.suggestedGridY ?? settings.gridY
+  const showSuggestedMinimum =
+    suggestedGridX !== settings.gridX || suggestedGridY !== settings.gridY
 
   return (
     <div className="gridfinity-settings">
-      <div className="gridfinity-settings__grid-size">
+      <div
+        className={
+          highlightManualGridControls
+            ? 'gridfinity-settings__grid-size gridfinity-settings__grid-size--manual'
+            : 'gridfinity-settings__grid-size'
+        }
+      >
         <span className="gridfinity-settings__group-label">Grid size</span>
         <div className="gridfinity-settings__grid-row">
           <GridCellInput
@@ -161,9 +205,20 @@ export default function GridfinitySettings({
             onCommit={(value) => update('gridY', value, { debounceKind: 'discrete' })}
           />
         </div>
-        <p className="gridfinity-settings__helper-text">
-          Recommended: {suggestedGridX} × {suggestedGridY}
-        </p>
+        {highlightManualGridControls ? (
+          <p className="gridfinity-settings__manual-hint">
+            Multiple models: choose the grid size manually.
+          </p>
+        ) : null}
+        {showSuggestedMinimum ? (
+          <p className="gridfinity-settings__helper-text">
+            Suggested minimum: {suggestedGridX} × {suggestedGridY}
+          </p>
+        ) : (
+          <p className="gridfinity-settings__helper-text">
+            Recommended: {suggestedGridX} × {suggestedGridY}
+          </p>
+        )}
         <button
           type="button"
           className="gridfinity-settings__helper-link"
@@ -172,12 +227,17 @@ export default function GridfinitySettings({
         >
           Use recommended size
         </button>
-        {objectsOutsideBin.length > 0 ? (
-          <p className="gridfinity-settings__warning" role="status">
-            {objectsOutsideBin.length === 1
-              ? `${objectsOutsideBin[0].name} extends outside the bin.`
-              : `${objectsOutsideBin.length} objects extend outside the bin.`}
-          </p>
+        {placementWarnings.length > 0 ? (
+          <div className="gridfinity-settings__warnings" role="status">
+            <p className="gridfinity-settings__warnings-title">
+              Placement checks (not final topology validation)
+            </p>
+            {placementWarnings.map((warning) => (
+              <p key={warning.id} className="gridfinity-settings__warning">
+                {warning.message}
+              </p>
+            ))}
+          </div>
         ) : null}
       </div>
 
@@ -196,6 +256,7 @@ export default function GridfinitySettings({
           step={0.5}
           disabled={disabled}
           value={settings.previewWallHeightMm}
+          {...sliderInteractionHandlers}
           onChange={(event) =>
             update(
               'previewWallHeightMm',
@@ -235,6 +296,7 @@ export default function GridfinitySettings({
           step={0.5}
           disabled={disabled || recessMax <= recessMin}
           value={clampRecess(settings.previewObjectRecessMm)}
+          {...sliderInteractionHandlers}
           onChange={(event) =>
             update('previewObjectRecessMm', clampRecess(event.target.value), {
               debounceKind: 'slider',
@@ -266,6 +328,7 @@ export default function GridfinitySettings({
           step={0.1}
           disabled={disabled}
           value={settings.previewClearanceMm}
+          {...sliderInteractionHandlers}
           onChange={(event) =>
             update('previewClearanceMm', clampClearance(event.target.value), {
               debounceKind: 'slider',
@@ -282,7 +345,12 @@ export default function GridfinitySettings({
         </button>
       </div>
 
-      <details className="gridfinity-settings__advanced">
+      <details
+        className="gridfinity-settings__advanced"
+        onToggle={(event) => {
+          onMultipleObjectsPanelOpenChange?.(event.currentTarget.open)
+        }}
+      >
         <summary className="gridfinity-settings__advanced-summary">
           Advanced settings
         </summary>
@@ -291,12 +359,60 @@ export default function GridfinitySettings({
             disabled={disabled}
             objects={cutoutObjects}
             selectedObjectId={selectedObjectId}
+            selectedObjectIds={selectedObjectIds}
+            instantPreviewStatusByObjectId={instantPreviewStatusByObjectId}
             onSelectObject={onSelectObject}
+            onSelectAllObjects={onSelectAllObjects}
+            onClearSelection={onClearSelection}
             onToggleVisible={onToggleObjectVisible}
             onToggleEnabled={onToggleObjectEnabled}
             onDeleteObject={onDeleteObject}
             onAddModel={onAddModel}
+            onCopySelectedModel={onCopySelectedModel}
+            onPasteModel={onPasteModel}
+            canCopySelectedModel={canCopySelectedModel}
+            canPasteModel={canPasteModel}
+            modelCopyPasteEnabled={modelCopyPasteEnabled}
+            arrangeMeasurements={arrangeMeasurements}
+            snapAlignmentEnabled={snapAlignmentEnabled}
+            onSnapAlignmentEnabledChange={onSnapAlignmentEnabledChange}
+            moveSelectionTogether={moveSelectionTogether}
+            onMoveSelectionTogetherChange={onMoveSelectionTogetherChange}
+            onAlignObjects={onAlignObjects}
+            onDistributeEqualCenters={onDistributeEqualCenters}
+            onDistributeEqualGaps={onDistributeEqualGaps}
+            onApplyExactGap={onApplyExactGap}
           />
+          <label className="gridfinity-settings__toggle-field">
+            <input
+              type="checkbox"
+              checked={accurateBackgroundModel}
+              disabled={disabled}
+              onChange={(event) =>
+                onAccurateBackgroundModelChange?.(event.target.checked)
+              }
+            />
+            <span>Accurate background model</span>
+          </label>
+          <p className="gridfinity-settings__helper-text">
+            After you stop editing, an exact cutout model may appear in the
+            background. Export always uses the latest exact geometry.
+          </p>
+          <label className="gridfinity-settings__toggle-field">
+            <input
+              type="checkbox"
+              checked={showInstantCutouts}
+              disabled={disabled}
+              onChange={(event) =>
+                onShowInstantCutoutsChange?.(event.target.checked)
+              }
+            />
+            <span>Show instant cutouts</span>
+          </label>
+          <p className="gridfinity-settings__helper-text">
+            Preview cutout holes in the editor while arranging multiple objects.
+            Export still uses exact geometry.
+          </p>
         </div>
       </details>
 

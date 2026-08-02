@@ -162,4 +162,69 @@ describe('useCutoutRegeneration declaration order', () => {
       )
     }
   })
+
+  it('skips multi-object background exact regeneration during editing', () => {
+    const source = readFileSync(hookSourcePath, 'utf8')
+    assert.ok(
+      source.includes("'multi-object-no-background'"),
+      'expected multi-object background skip marker',
+    )
+    assert.ok(
+      source.includes('CutoutRequestType.EXPORT_EXACT'),
+      'expected export-exact request type',
+    )
+  })
+
+  it('retries background exact after editor interaction ends', () => {
+    const source = readFileSync(hookSourcePath, 'utf8')
+    assert.ok(
+      source.includes('deferred-after-interaction'),
+      'expected deferred-after-interaction schedule trigger',
+    )
+    assert.ok(
+      source.includes('onEditorInteractingChange'),
+      'expected subscription to authoritative editorInteracting boolean',
+    )
+    assert.ok(
+      source.includes('wasEditorInteractingRef'),
+      'expected true→false interaction transition detection',
+    )
+    assert.ok(
+      source.includes('[cutout-followup]'),
+      'expected cutout-followup diagnostic logs',
+    )
+  })
+
+  it('restores single-object exact only after leaving multi-object mode', () => {
+    const source = readFileSync(hookSourcePath, 'utf8')
+    assert.ok(
+      source.includes("previousEnabledCount >= 2"),
+      'expected single-object-restored only after multi-object editing',
+    )
+    assert.ok(
+      source.includes("'upload-init-complete'"),
+      'expected upload-init-complete to own first upload scheduling',
+    )
+  })
+
+  it('dedupes same-fingerprint exact jobs before starting workers', () => {
+    const source = readFileSync(hookSourcePath, 'utf8')
+    assert.ok(
+      source.includes('resolveExactScheduleSkipReason'),
+      'expected shared exact schedule dedupe helper',
+    )
+    assert.ok(
+      source.includes('tryClaimExactGenerationStart'),
+      'expected in-flight fingerprint claim before worker start',
+    )
+    assert.ok(
+      source.includes('activeFingerprintRef.current !== fingerprint'),
+      'expected supersede only when fingerprint actually changed',
+    )
+    const debounceCleanupIndex = source.indexOf(
+      'return () => {\n      cancelPendingDebounce()\n    }',
+    )
+    const regenerateIndex = source.indexOf('const regenerateCutoutNow = useCallback')
+    assert.ok(debounceCleanupIndex > regenerateIndex, 'debounce cleanup effect must follow regenerateCutoutNow callback')
+  })
 })

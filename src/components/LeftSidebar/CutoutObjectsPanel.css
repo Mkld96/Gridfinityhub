@@ -31,6 +31,38 @@
   cursor: not-allowed;
 }
 
+.cutout-objects__clipboard-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cutout-objects__selection-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cutout-objects__clipboard-btn {
+  padding: 3px 8px;
+  border-radius: 4px;
+  border: 1px solid var(--color-border);
+  background: var(--color-bg-elevated);
+  color: var(--color-text-muted);
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.cutout-objects__clipboard-btn:hover:not(:disabled) {
+  color: var(--color-text);
+  border-color: rgba(59, 130, 246, 0.45);
+}
+
+.cutout-objects__clipboard-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .cutout-objects__file-input {
   display: none;
 }
@@ -63,6 +95,11 @@
   border-color: rgba(59, 130, 246, 0.45);
 }
 
+.cutout-objects__row--primary {
+  border-color: rgba(59, 130, 246, 0.7);
+  background: rgba(59, 130, 246, 0.08);
+}
+
 .cutout-objects__select {
   display: flex;
   align-items: center;
@@ -83,10 +120,33 @@
   white-space: nowrap;
 }
 
+.cutout-objects__badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
 .cutout-objects__selected-badge {
   flex-shrink: 0;
   font-size: 10px;
   color: var(--color-accent);
+}
+
+.cutout-objects__selected-badge--secondary {
+  color: var(--color-text-muted);
+}
+
+.cutout-objects__warning-badge {
+  display: inline-block;
+  max-width: 100%;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(180, 120, 40, 0.14);
+  color: #9a6b1f;
+  font-size: 10px;
+  line-height: 1.35;
+  white-space: normal;
 }
 
 .cutout-objects__actions {

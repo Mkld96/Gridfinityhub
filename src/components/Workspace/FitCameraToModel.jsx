@@ -1,4 +1,4 @@
-import { useLayoutEffect, memo } from 'react'
+import { useLayoutEffect, useRef, memo } from 'react'
 import { useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 import {
@@ -33,6 +33,10 @@ function getBinWorldBox(widthMm, depthMm, heightMm) {
   return _binBox
 }
 
+/**
+ * Fits the camera only when `fitKey` changes (explicit fit requests).
+ * Grid / bin / mesh / selection changes must not move the camera.
+ */
 function FitCameraToModel({
   geometry,
   autoOrientation,
@@ -44,9 +48,42 @@ function FitCameraToModel({
   const controls = useThree((state) => state.controls)
   const camera = useThree((state) => state.camera)
   const invalidate = useThree((state) => state.invalidate)
+  const lastFitKeyRef = useRef(null)
+
+  const sceneRef = useRef({
+    geometry,
+    autoOrientation,
+    userRotation,
+    positionOffset,
+    binPlacement,
+  })
+  sceneRef.current = {
+    geometry,
+    autoOrientation,
+    userRotation,
+    positionOffset,
+    binPlacement,
+  }
 
   useLayoutEffect(() => {
-    if (!geometry || !controls || !autoOrientation || !userRotation) {
+    if (fitKey == null || fitKey === lastFitKeyRef.current) {
+      return
+    }
+
+    const {
+      geometry: currentGeometry,
+      autoOrientation: currentAutoOrientation,
+      userRotation: currentUserRotation,
+      positionOffset: currentPositionOffset,
+      binPlacement: currentBinPlacement,
+    } = sceneRef.current
+
+    if (
+      !currentGeometry ||
+      !controls ||
+      !currentAutoOrientation ||
+      !currentUserRotation
+    ) {
       return
     }
 
@@ -54,17 +91,27 @@ function FitCameraToModel({
       return
     }
 
-    const rotation = getCombinedRotation(autoOrientation, userRotation)
+    lastFitKeyRef.current = fitKey
+
+    const rotation = getCombinedRotation(
+      currentAutoOrientation,
+      currentUserRotation,
+    )
     _worldBox.copy(
-      getModelWorldBox(geometry, rotation, positionOffset, binPlacement),
+      getModelWorldBox(
+        currentGeometry,
+        rotation,
+        currentPositionOffset,
+        currentBinPlacement,
+      ),
     )
 
-    if (binPlacement) {
+    if (currentBinPlacement) {
       _worldBox.union(
         getBinWorldBox(
-          binPlacement.widthMm,
-          binPlacement.depthMm,
-          binPlacement.heightMm,
+          currentBinPlacement.widthMm,
+          currentBinPlacement.depthMm,
+          currentBinPlacement.heightMm,
         ),
       )
     }
@@ -73,18 +120,14 @@ function FitCameraToModel({
     _worldBox.getSize(_size)
 
     const radius = Math.max(_size.x, _size.y, _size.z) * 0.5
-    const safeRadius =
-      Number.isFinite(radius) && radius > 0 ? radius : 1
+    const safeRadius = Number.isFinite(radius) && radius > 0 ? radius : 1
     const verticalFov = (camera.fov * Math.PI) / 180
-    const distance =
-      (safeRadius / Math.sin(verticalFov / 2)) * FIT_MARGIN
+    const distance = (safeRadius / Math.sin(verticalFov / 2)) * FIT_MARGIN
 
     controls.target.copy(_center)
     camera.position
       .copy(_center)
-      .add(
-        _fitOffset.copy(DEFAULT_VIEW_DIRECTION).multiplyScalar(distance),
-      )
+      .add(_fitOffset.copy(DEFAULT_VIEW_DIRECTION).multiplyScalar(distance))
 
     camera.near = Math.max(0.01, distance / 200)
     camera.far = Math.max(200, distance * 25)
@@ -94,18 +137,7 @@ function FitCameraToModel({
     controls.maxDistance = Math.max(35, distance * 4)
     controls.update()
     invalidate()
-  }, [
-    geometry,
-    autoOrientation,
-    userRotation,
-    fitKey,
-    binPlacement?.widthMm,
-    binPlacement?.depthMm,
-    binPlacement?.heightMm,
-    controls,
-    camera,
-    invalidate,
-  ])
+  }, [fitKey, controls, camera, invalidate])
 
   return null
 }

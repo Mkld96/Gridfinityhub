@@ -134,6 +134,28 @@
   color: var(--color-warning, #c97a00);
 }
 
+.gridfinity-settings__warnings {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.gridfinity-settings__warnings-title {
+  margin: 4px 0 0;
+  font-size: 10px;
+  line-height: 1.35;
+  color: var(--color-text-dim);
+}
+
+.gridfinity-settings__toggle-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--color-text);
+  margin-top: 8px;
+}
+
 .gridfinity-settings__group-label {
   font-size: 10px;
   font-weight: 600;
@@ -147,6 +169,22 @@
   flex-direction: column;
   gap: 4px;
   margin-bottom: 2px;
+}
+
+.gridfinity-settings__grid-size--manual {
+  padding: 8px;
+  margin-left: -8px;
+  margin-right: -8px;
+  border-radius: 6px;
+  border: 1px solid rgba(59, 130, 246, 0.35);
+  background: rgba(59, 130, 246, 0.08);
+}
+
+.gridfinity-settings__manual-hint {
+  margin: 0;
+  font-size: 10px;
+  line-height: 1.4;
+  color: var(--color-accent, #3b82f6);
 }
 
 .gridfinity-settings__grid-row {

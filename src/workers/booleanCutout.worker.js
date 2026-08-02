@@ -200,6 +200,43 @@ function createCombinedCutterManifold(wasm, cutters, timings) {
   return combined
 }
 
+function runBlankOnlyBuild(wasm, { block }, jobId) {
+  let blockManifold = null
+  const timings = {
+    blankBuildMs: 0,
+    blankManifoldFromCacheMs: 0,
+    blankCacheHit: false,
+  }
+
+  try {
+    if (activeJobId != null && activeJobId !== jobId) {
+      return { cancelled: true }
+    }
+
+    const blankBuild = getOrBuildBlankManifold(wasm, block, timings)
+    blockManifold = blankBuild.manifold
+
+    perfVerboseLog('[gridfinity blank-only]', blankBuild.diagnostics)
+
+    if (activeJobId != null && activeJobId !== jobId) {
+      return { cancelled: true }
+    }
+
+    const extractT0 = nowMs()
+    const outMesh = blockManifold.getMesh()
+    const mesh = copyMesh(outMesh)
+    timings.extractMs = nowMs() - extractT0
+
+    return {
+      mesh,
+      blankDiagnostics: blankBuild.diagnostics,
+      timings,
+    }
+  } finally {
+    blockManifold?.delete?.()
+  }
+}
+
 function runBooleanCutout(wasm, { block, cutters, cutter }, jobId) {
   const cutterList = cutters ?? (cutter ? [cutter] : [])
   let blockManifold = null
@@ -282,7 +319,7 @@ function runBooleanCutout(wasm, { block, cutters, cutter }, jobId) {
 }
 
 self.onmessage = async (event) => {
-  const { id, block, cutters, cutter } = event.data ?? {}
+  const { id, block, cutters, cutter, mode } = event.data ?? {}
   const cutterList = cutters ?? (cutter ? [cutter] : [])
   activeJobId = id
   const totalT0 = nowMs()
@@ -297,7 +334,10 @@ self.onmessage = async (event) => {
       return
     }
 
-    const result = runBooleanCutout(wasm, { block, cutters: cutterList }, id)
+    const result =
+      mode === 'blank-only'
+        ? runBlankOnlyBuild(wasm, { block }, id)
+        : runBooleanCutout(wasm, { block, cutters: cutterList }, id)
 
     if (result.cancelled) {
       self.postMessage({ id, cancelled: true })

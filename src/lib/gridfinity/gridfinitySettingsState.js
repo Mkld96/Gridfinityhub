@@ -241,6 +241,76 @@ export function mergeGridfinitySettingsFromCutoutObjects(
       previewClearanceMaxMm: clearanceMaxMm,
     },
     selectedModelView,
-    { recessMode: 'suggested' },
+    { recessMode: 'preserve' },
   )
+}
+
+const SUGGESTION_FIELD_KEYS = [
+  'suggestedGridX',
+  'suggestedGridY',
+  'heightMm',
+  'clearanceMm',
+  'objectHeightMm',
+  'suggestedWallHeightMm',
+  'previewWallHeightMinMm',
+  'previewWallHeightMaxMm',
+  'suggestedPreviewClearanceMm',
+  'previewClearanceMinMm',
+  'previewClearanceMaxMm',
+  'suggestedObjectRecessMm',
+  'previewObjectRecessMinMm',
+  'previewObjectRecessMaxMm',
+  'previewObjectRecessMm',
+  'previewWallHeightMm',
+  'previewClearanceMm',
+]
+
+export function areGridfinitySuggestionFieldsEqual(a, b, { includeGridSize = false } = {}) {
+  if (!a || !b) {
+    return false
+  }
+
+  const keys = includeGridSize
+    ? ['gridX', 'gridY', ...SUGGESTION_FIELD_KEYS]
+    : SUGGESTION_FIELD_KEYS
+
+  return keys.every((key) => a[key] === b[key])
+}
+
+/**
+ * Auto grid sizing applies only for a single enabled cutout object.
+ * Multi-object editing keeps the user-selected grid and bin height.
+ */
+export function isEffectiveAutoGridSizeEnabled(
+  autoGridSizeEnabled,
+  enabledObjectCount,
+) {
+  return Boolean(autoGridSizeEnabled) && enabledObjectCount === 1
+}
+
+export function applyAutoGridSize(settings, autoGridSizeEnabled) {
+  if (!autoGridSizeEnabled) {
+    return settings
+  }
+
+  const suggestedX = settings.suggestedGridX ?? settings.gridX
+  const suggestedY = settings.suggestedGridY ?? settings.gridY
+
+  return {
+    ...settings,
+    gridX: Math.max(settings.gridX, suggestedX),
+    gridY: Math.max(settings.gridY, suggestedY),
+  }
+}
+
+/**
+ * Preserve user-selected grid and bin height while still refreshing suggestions.
+ */
+export function preserveManualGridDimensions(previous, merged) {
+  return {
+    ...merged,
+    gridX: previous.gridX,
+    gridY: previous.gridY,
+    previewWallHeightMm: previous.previewWallHeightMm,
+  }
 }

@@ -5,6 +5,7 @@ import {
   resetModelRotation,
   rotateUserModel90,
 } from '../modelOrientation/modelView.js'
+import { registerCutoutAsset } from './cutoutAssetRegistry.js'
 
 export const DEFAULT_OBJECT_POSITION = { x: 0, y: 0, z: 0 }
 export const DEFAULT_OBJECT_SCALE = { x: 1, y: 1, z: 1 }
@@ -31,8 +32,16 @@ export function createCutoutObjectFromLoad(loadResult, settings = {}) {
     sourceFileName: loadResult.fileName,
   })
 
+  const asset = registerCutoutAsset({
+    geometry: modelView.geometry,
+    sourceObjectUrl: loadResult.objectUrl,
+    sourceFileName: loadResult.fileName,
+    meshRevision: 0,
+  })
+
   return {
     id,
+    assetId: asset.assetId,
     name: sanitizeCutoutObjectName(loadResult.fileName),
     sourceFileName: loadResult.fileName,
     sourceObjectUrl: loadResult.objectUrl,

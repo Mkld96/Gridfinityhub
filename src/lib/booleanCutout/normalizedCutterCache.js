@@ -10,6 +10,11 @@ const _localMatrix = new THREE.Matrix4()
 /** @type {Map<string, { numProp, vertProperties, triVerts, diagnostics }>} */
 const normalizedByModelKey = new Map()
 
+/**
+ * Exact cutter preparation cache only (Manifold weld/repair path).
+ * Do not use for editor display geometry — see displayCutterGeometry.js.
+ */
+
 export function clearNormalizedCutterCacheForModel(modelId) {
   if (!modelId) {
     return
@@ -23,6 +28,19 @@ export function clearNormalizedCutterCacheForModel(modelId) {
 
 export function clearNormalizedCutterCache() {
   normalizedByModelKey.clear()
+}
+
+export function hasNormalizedCutterCache(modelId, viewRevision = 0, scale = null) {
+  return normalizedByModelKey.has(buildCacheKey(modelId, viewRevision, scale))
+}
+
+/** Read cached strict cutter without triggering preparation. */
+export function peekNormalizedCutterMesh(
+  modelId,
+  viewRevision = 0,
+  scale = null,
+) {
+  return normalizedByModelKey.get(buildCacheKey(modelId, viewRevision, scale)) ?? null
 }
 
 const _scaleMatrix = new THREE.Matrix4()

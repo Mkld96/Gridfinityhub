@@ -1,0 +1,128 @@
+.arrange-objects {
+  display: grid;
+  gap: 8px;
+  padding-top: 4px;
+  border-top: 1px solid var(--color-border-subtle);
+}
+
+.arrange-objects__header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.arrange-objects__title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.arrange-objects__count {
+  font-size: 10px;
+  color: var(--color-text-dim);
+}
+
+.arrange-objects__group {
+  display: grid;
+  gap: 4px;
+}
+
+.arrange-objects__label {
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-text-dim);
+}
+
+.arrange-objects__hint {
+  margin: 0;
+  font-size: 10px;
+  line-height: 1.35;
+  color: var(--color-text-dim);
+}
+
+.arrange-objects__row,
+.arrange-objects__edge-row,
+.arrange-objects__gap-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.arrange-objects__axis {
+  width: 14px;
+  font-size: 10px;
+  color: var(--color-text-muted);
+}
+
+.arrange-objects__btn {
+  padding: 3px 7px;
+  border-radius: 4px;
+  border: 1px solid var(--color-border);
+  background: var(--color-bg-elevated);
+  color: var(--color-text-muted);
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.arrange-objects__btn:hover:not(:disabled) {
+  color: var(--color-text);
+  border-color: rgba(59, 130, 246, 0.45);
+}
+
+.arrange-objects__btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.arrange-objects__field {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10px;
+  color: var(--color-text-dim);
+}
+
+.arrange-objects__field select,
+.arrange-objects__field input {
+  width: 56px;
+  padding: 2px 4px;
+  border-radius: 4px;
+  border: 1px solid var(--color-border);
+  background: var(--color-bg-elevated);
+  color: var(--color-text);
+  font-size: 10px;
+}
+
+.arrange-objects__unit {
+  color: var(--color-text-dim);
+}
+
+.arrange-objects__toggles {
+  display: grid;
+  gap: 4px;
+}
+
+.arrange-objects__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.arrange-objects__measurements {
+  display: grid;
+  gap: 2px;
+}
+
+.arrange-objects__measurements p {
+  margin: 0;
+  font-size: 10px;
+  font-family: var(--font-mono, ui-monospace, Consolas, monospace);
+  color: var(--color-text-muted);
+}

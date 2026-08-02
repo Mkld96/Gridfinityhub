@@ -1,19 +1,39 @@
 import { useRef } from 'react'
 import { uploadStlFile } from '../../lib/uploadStlFile.js'
+import ArrangeObjectsPanel from './ArrangeObjectsPanel.jsx'
 import './CutoutObjectsPanel.css'
 
 export default function CutoutObjectsPanel({
   disabled,
   objects,
   selectedObjectId,
+  selectedObjectIds = [],
   onSelectObject,
+  onSelectAllObjects,
+  onClearSelection,
   onToggleVisible,
   onToggleEnabled,
   onRenameObject,
   onDeleteObject,
   onAddModel,
+  onCopySelectedModel,
+  onPasteModel,
+  canCopySelectedModel = false,
+  canPasteModel = false,
+  modelCopyPasteEnabled = false,
+  arrangeMeasurements = null,
+  snapAlignmentEnabled = true,
+  onSnapAlignmentEnabledChange,
+  moveSelectionTogether = false,
+  onMoveSelectionTogetherChange,
+  onAlignObjects,
+  onDistributeEqualCenters,
+  onDistributeEqualGaps,
+  onApplyExactGap,
+  instantPreviewStatusByObjectId = {},
 }) {
   const addInputRef = useRef(null)
+  const selectedIdSet = new Set(selectedObjectIds)
 
   function handleAddClick() {
     addInputRef.current?.click()
@@ -26,6 +46,11 @@ export default function CutoutObjectsPanel({
       return
     }
     await uploadStlFile(file, onAddModel)
+  }
+
+  function handleRowSelect(event, objectId) {
+    const toggle = event.ctrlKey || event.metaKey || event.shiftKey
+    onSelectObject?.(objectId, { toggle, source: 'object-list' })
   }
 
   return (
@@ -49,6 +74,46 @@ export default function CutoutObjectsPanel({
         />
       </div>
 
+      <div className="cutout-objects__selection-actions">
+        <button
+          type="button"
+          className="cutout-objects__clipboard-btn"
+          disabled={disabled || objects.length === 0}
+          onClick={() => onSelectAllObjects?.()}
+        >
+          Select all
+        </button>
+        <button
+          type="button"
+          className="cutout-objects__clipboard-btn"
+          disabled={disabled || selectedObjectIds.length === 0}
+          onClick={() => onClearSelection?.()}
+        >
+          Clear selection
+        </button>
+      </div>
+
+      {modelCopyPasteEnabled ? (
+        <div className="cutout-objects__clipboard-actions">
+          <button
+            type="button"
+            className="cutout-objects__clipboard-btn"
+            disabled={disabled || !canCopySelectedModel}
+            onClick={() => onCopySelectedModel?.()}
+          >
+            Copy selected
+          </button>
+          <button
+            type="button"
+            className="cutout-objects__clipboard-btn"
+            disabled={disabled || !canPasteModel}
+            onClick={() => onPasteModel?.()}
+          >
+            Paste copy
+          </button>
+        </div>
+      ) : null}
+
       {objects.length <= 1 ? (
         <p className="cutout-objects__hint">
           Add another STL to combine multiple cutouts in one bin.
@@ -57,22 +122,40 @@ export default function CutoutObjectsPanel({
 
       <ul className="cutout-objects__list">
         {objects.map((object) => {
-          const selected = object.id === selectedObjectId
+          const selected = selectedIdSet.has(object.id)
+          const primary = object.id === selectedObjectId
+          const instantPreviewStatus = instantPreviewStatusByObjectId[object.id]
+          const showInstantPreviewWarning = Boolean(instantPreviewStatus?.unavailable)
           return (
             <li
               key={object.id}
-              className={`cutout-objects__row${selected ? ' cutout-objects__row--selected' : ''}`}
+              className={`cutout-objects__row${selected ? ' cutout-objects__row--selected' : ''}${primary ? ' cutout-objects__row--primary' : ''}`}
             >
               <button
                 type="button"
                 className="cutout-objects__select"
                 disabled={disabled}
-                onClick={() => onSelectObject(object.id)}
+                onClick={(event) => handleRowSelect(event, object.id)}
               >
                 <span className="cutout-objects__name">{object.name}</span>
-                {selected ? (
-                  <span className="cutout-objects__selected-badge">Selected</span>
-                ) : null}
+                <span className="cutout-objects__badges">
+                  {showInstantPreviewWarning ? (
+                    <span
+                      className="cutout-objects__warning-badge"
+                      title="Instant preview unavailable for this mesh"
+                    >
+                      Instant preview unavailable for this mesh
+                    </span>
+                  ) : null}
+                  {primary ? (
+                    <span className="cutout-objects__selected-badge">Primary</span>
+                  ) : null}
+                  {selected && !primary ? (
+                    <span className="cutout-objects__selected-badge cutout-objects__selected-badge--secondary">
+                      Selected
+                    </span>
+                  ) : null}
+                </span>
               </button>
               <div className="cutout-objects__actions">
                 <label className="cutout-objects__toggle" title="Show guide">
@@ -107,6 +190,20 @@ export default function CutoutObjectsPanel({
           )
         })}
       </ul>
+
+      <ArrangeObjectsPanel
+        disabled={disabled}
+        selectedCount={selectedObjectIds.length}
+        measurements={arrangeMeasurements}
+        snapAlignmentEnabled={snapAlignmentEnabled}
+        onSnapAlignmentEnabledChange={onSnapAlignmentEnabledChange}
+        moveSelectionTogether={moveSelectionTogether}
+        onMoveSelectionTogetherChange={onMoveSelectionTogetherChange}
+        onAlign={onAlignObjects}
+        onDistributeEqualCenters={onDistributeEqualCenters}
+        onDistributeEqualGaps={onDistributeEqualGaps}
+        onApplyExactGap={onApplyExactGap}
+      />
     </div>
   )
 }

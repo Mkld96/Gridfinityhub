@@ -5,7 +5,7 @@ export const CUTOUT_REGEN_DEBOUNCE_MS = 350
 export const CUTOUT_REGEN_SLIDER_DEBOUNCE_MS = 450
 
 /** Debounce after object transform edits settle. */
-export const CUTOUT_REGEN_TRANSFORM_DEBOUNCE_MS = 300
+export const CUTOUT_REGEN_TRANSFORM_DEBOUNCE_MS = 500
 
 /** Near-immediate regen for discrete control changes. */
 export const CUTOUT_REGEN_DISCRETE_DEBOUNCE_MS = 50

@@ -8,7 +8,7 @@
     "build": "vite build",
     "lint": "eslint .",
     "preview": "vite preview",
-    "test": "node --test src/lib/gridfinity/formatMillimeters.test.js src/lib/booleanCutout/buildExportFilename.test.js src/hooks/useCutoutRegeneration.test.js"
+    "test": "node --test src/lib/gridfinity/formatMillimeters.test.js src/lib/booleanCutout/buildExportFilename.test.js src/lib/booleanCutout/buildGridfinityBlankJobInput.test.js src/lib/booleanCutout/displayCutterGeometry.test.js src/lib/booleanCutout/tolerantDisplayProxy.test.js src/lib/booleanCutout/editorBinRenderPolicy.test.js src/lib/booleanCutout/instantCutoutMaterials.test.js src/lib/booleanCutout/instantCutoutVolumePass.test.js src/lib/booleanCutout/instantCutoutPolicy.test.js src/lib/booleanCutout/geometryMode.test.js src/lib/booleanCutout/cutoutRegenerationPolicy.test.js src/lib/cutoutObjects/placementValidation.test.js src/lib/cutoutObjects/cutoutModelClipboard.test.js src/lib/cutoutObjects/arrangeObjects.test.js src/lib/cutoutObjects/alignmentSnap.test.js src/lib/cutoutObjects/workspaceSelection.test.js src/lib/modelOrientation/displayGeometryCache.test.js src/lib/modelOrientation/objectGuideMaterial.test.js src/hooks/useCutoutRegeneration.test.js src/lib/workspace/guideMeshRegistry.test.js src/lib/workspace/objectGroupRegistry.test.js src/lib/workspace/guidePointerRaycast.test.js src/lib/workspace/gizmoPickerDetection.integration.test.js src/lib/workspace/gizmoScreenHitAreas.test.js src/lib/workspace/multiObjectGizmo.test.js src/lib/workspace/pointerRouter.test.js src/lib/workspace/transformInteraction.test.js"
   },
   "dependencies": {
     "@react-three/drei": "^10.7.7",
