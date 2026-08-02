@@ -24,22 +24,74 @@ export default function TopBar({
   exportLabel,
   exportSummary,
   onExportStl,
+  projectDirty,
+  projectSaving,
+  projectLoading,
+  projectLoadLabel,
+  projectFeedback,
+  projectFeedbackTone,
+  onSaveProject,
+  onOpenProject,
+  projectFileInputRef,
+  onProjectFileInputChange,
 }) {
+  const projectBusy = projectSaving || projectLoading
+
   return (
     <header className="top-bar">
       <div className="top-bar__brand">
         <GridfinityMark />
         <span className="top-bar__name">GridfinityHub</span>
+        {projectDirty ? (
+          <span className="top-bar__dirty" aria-live="polite">
+            Unsaved changes
+          </span>
+        ) : null}
       </div>
       <div className="top-bar__actions">
+        <input
+          ref={projectFileInputRef}
+          type="file"
+          accept=".json,.gfh.json,application/json"
+          className="top-bar__file-input"
+          onChange={onProjectFileInputChange}
+          tabIndex={-1}
+          aria-hidden="true"
+        />
+        <button
+          type="button"
+          className="top-bar__project-button"
+          onClick={onOpenProject}
+          disabled={projectBusy}
+          aria-busy={projectLoading || undefined}
+        >
+          {projectLoading && projectLoadLabel ? projectLoadLabel : 'Open project'}
+        </button>
+        <button
+          type="button"
+          className="top-bar__project-button"
+          onClick={onSaveProject}
+          disabled={projectBusy}
+          aria-busy={projectSaving || undefined}
+        >
+          {projectSaving ? 'Saving project…' : 'Save project'}
+        </button>
         <ExportStlButton
-          disabled={exportDisabled}
+          disabled={exportDisabled || projectBusy}
           loading={exportLoading}
           label={exportLabel}
           onClick={onExportStl}
           exportSummary={exportSummary}
         />
       </div>
+      {projectFeedback ? (
+        <div
+          className={`top-bar__feedback top-bar__feedback--${projectFeedbackTone ?? 'info'}`}
+          role="status"
+        >
+          {projectFeedback}
+        </div>
+      ) : null}
     </header>
   )
 }

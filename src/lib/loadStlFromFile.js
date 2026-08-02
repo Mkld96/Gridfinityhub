@@ -49,6 +49,7 @@ export function loadStlFromFile(file) {
           geometry,
           objectUrl,
           fileName: file.name,
+          sourceArrayBuffer: reader.result,
         })
       } catch (error) {
         URL.revokeObjectURL(objectUrl)

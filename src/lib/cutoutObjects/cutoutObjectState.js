@@ -6,6 +6,7 @@ import {
   rotateUserModel90,
 } from '../modelOrientation/modelView.js'
 import { registerCutoutAsset } from './cutoutAssetRegistry.js'
+import { storeSourceGeometryForAsset } from '../project/sourceGeometryCache.js'
 
 export const DEFAULT_OBJECT_POSITION = { x: 0, y: 0, z: 0 }
 export const DEFAULT_OBJECT_SCALE = { x: 1, y: 1, z: 1 }
@@ -38,6 +39,14 @@ export function createCutoutObjectFromLoad(loadResult, settings = {}) {
     sourceFileName: loadResult.fileName,
     meshRevision: 0,
   })
+
+  if (loadResult.sourceArrayBuffer) {
+    storeSourceGeometryForAsset(
+      asset.assetId,
+      loadResult.sourceArrayBuffer,
+      loadResult.fileName,
+    )
+  }
 
   return {
     id,

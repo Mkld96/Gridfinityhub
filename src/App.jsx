@@ -20,6 +20,7 @@ import {
 import { clampGridCellCount } from './lib/gridfinity/gridCellCount.js'
 import { disposeOwnedModelViewResources } from './lib/modelOrientation/disposeModelResources.js'
 import { releaseCutoutAsset } from './lib/cutoutObjects/cutoutAssetRegistry.js'
+import { removeSourceGeometryForAsset } from './lib/project/sourceGeometryCache.js'
 import {
   copyCutoutObjectToClipboard,
   createCutoutObjectFromClipboard,
@@ -34,6 +35,7 @@ import { DEFAULT_SLOPE_INSET_PER_SIDE_MM } from './lib/gridfinity/blankBody/unde
 import { isGridfinityDevToolsEnabled } from './lib/gridfinity/gridfinityDevTools.js'
 import { roundMillimetersForDisplay } from './lib/gridfinity/formatMillimeters.js'
 import { useCutoutRegeneration } from './hooks/useCutoutRegeneration.js'
+import { useProjectPersistence } from './hooks/useProjectPersistence.js'
 import { GeometryMode } from './lib/booleanCutout/geometryMode.js'
 import { perfMark } from './lib/performance/uploadCutoutPerf.js'
 import { recordAppRender } from './lib/performance/editorRenderPerf.js'
@@ -297,6 +299,19 @@ function App() {
     })
   }, [])
 
+  const releaseOwnedObjectResources = useCallback(() => {
+    const owned = ownedObjectResourcesRef.current
+    for (const [, resources] of owned) {
+      if (resources.assetId) {
+        removeSourceGeometryForAsset(resources.assetId)
+        releaseCutoutAsset(resources.assetId)
+      } else {
+        disposeOwnedModelViewResources(resources)
+      }
+    }
+    owned.clear()
+  }, [])
+
   useEffect(() => {
     const owned = ownedObjectResourcesRef.current
     const currentIds = new Set(cutoutObjects.map((object) => object.id))
@@ -304,6 +319,7 @@ function App() {
     for (const [id, resources] of owned) {
       if (!currentIds.has(id)) {
         if (resources.assetId) {
+          removeSourceGeometryForAsset(resources.assetId)
           releaseCutoutAsset(resources.assetId)
         } else {
           disposeOwnedModelViewResources(resources)
@@ -452,6 +468,39 @@ function App() {
     }
     completeUploadInitialization()
   }, [cutoutObjects.length, sharedBinPlacement, completeUploadInitialization])
+
+  const {
+    projectDirty,
+    projectSaving,
+    projectLoading,
+    projectLoadLabel,
+    projectFeedback,
+    projectFeedbackTone,
+    handleSaveProject,
+    handleOpenProjectClick,
+    handleProjectFileInputChange,
+    projectFileInputRef,
+  } = useProjectPersistence({
+    cutoutObjects,
+    gridfinitySettings,
+    autoGridSizeEnabled,
+    selectedObjectId,
+    selectedObjectIds,
+    snapAlignmentEnabled,
+    moveSelectionTogether,
+    accurateBackgroundModel,
+    isInitializingUploadRef,
+    setCutoutObjects,
+    setGridfinitySettings,
+    setSelectedObjectId,
+    setSelectedObjectIds,
+    setAutoGridSizeEnabled,
+    setSnapAlignmentEnabled,
+    setMoveSelectionTogether,
+    setAccurateBackgroundModel,
+    setCameraFitRevision,
+    releaseOwnedObjectResources,
+  })
 
   const cutoutStatusTone =
     geometryMode === GeometryMode.ERROR
@@ -1179,6 +1228,16 @@ function App() {
         exportLabel={exportStlLabel}
         exportSummary={exportSummary}
         onExportStl={handleExportStl}
+        projectDirty={projectDirty}
+        projectSaving={projectSaving}
+        projectLoading={projectLoading}
+        projectLoadLabel={projectLoadLabel}
+        projectFeedback={projectFeedback}
+        projectFeedbackTone={projectFeedbackTone}
+        onSaveProject={handleSaveProject}
+        onOpenProject={handleOpenProjectClick}
+        projectFileInputRef={projectFileInputRef}
+        onProjectFileInputChange={handleProjectFileInputChange}
       />
       <div className="app-body">
         <LeftSidebar
