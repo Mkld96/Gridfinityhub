@@ -156,7 +156,12 @@ export function generateGridfinityBlankOnly({ block }) {
  * Run block − cutter(s) boolean in a Web Worker.
  * Accepts `cutters` array or legacy single `cutter`.
  */
-export function generateBooleanCutout({ block, cutter, cutters }) {
+export function generateBooleanCutout({
+  block,
+  cutter,
+  cutters,
+  skipNonIntersectingCutters = false,
+}) {
   const cutterList = cutters ?? (cutter ? [cutter] : [])
   if (cutterList.length === 0) {
     return Promise.reject(new Error('No cutter meshes to subtract.'))
@@ -265,6 +270,7 @@ export function generateBooleanCutout({ block, cutter, cutters }) {
         id,
         block,
         cutters: cuttersCopy,
+        skipNonIntersectingCutters,
       },
       transferables,
     )

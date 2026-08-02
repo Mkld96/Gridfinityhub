@@ -21,6 +21,14 @@ import { clearDisplayCutterGeometryForModel } from '../lib/booleanCutout/display
 import { clearDisplayGeometryCacheForModel } from '../lib/modelOrientation/displayGeometryCache.js'
 import { formatBooleanCutoutFailure } from '../lib/booleanCutout/formatBooleanCutoutFailure.js'
 import { exportBooleanCutoutStl } from '../lib/booleanCutout/exportBooleanCutoutStl.js'
+import { formatExportCutterFailure } from '../lib/booleanCutout/formatExportCutterFailure.js'
+import { buildMultiObjectExportSnapshot } from '../lib/booleanCutout/buildMultiObjectExportSnapshot.js'
+import {
+  logMultiExportComplete,
+  logMultiExportCutter,
+  logMultiExportStart,
+} from '../lib/booleanCutout/multiObjectExportDiagnostics.js'
+import { runExactExportJob } from '../lib/booleanCutout/runExactExportJob.js'
 import {
   buildExportSummary,
   ExportPhase,
@@ -126,6 +134,7 @@ export function useCutoutRegeneration({
   const [cutoutSessionKey, setCutoutSessionKey] = useState(null)
   const [cutoutError, setCutoutError] = useState(null)
   const [exportPhase, setExportPhase] = useState(ExportPhase.IDLE)
+  const [exportProgressDetail, setExportProgressDetail] = useState(null)
   const [exportFeedback, setExportFeedback] = useState(null)
   const [exportFeedbackTone, setExportFeedbackTone] = useState('info')
   const exportInFlightRef = useRef(false)
@@ -1218,9 +1227,11 @@ export function useCutoutRegeneration({
 
     const enabledObjects = getEnabledCutoutObjects(cutoutObjects)
     const primaryObject = enabledObjects[0] ?? cutoutObjects[0]
+    const isMultiObjectExport = enabledObjects.length >= 2
 
     exportInFlightRef.current = true
     setExportFeedback(null)
+    setExportProgressDetail(null)
     cancelPendingDebounce()
     markActiveJobStale('export-start')
 
@@ -1235,7 +1246,100 @@ export function useCutoutRegeneration({
         })
       }, 120_000)
 
+    let exportGeometryToDispose = null
+
     try {
+      if (isMultiObjectExport) {
+        const snapshot = buildMultiObjectExportSnapshot({
+          cutoutObjects,
+          gridfinitySettings,
+          devUndersideStyle: devToolsEnabled ? devUndersideStyle : null,
+          devExteriorFootprintProfile: devToolsEnabled
+            ? devExteriorFootprintProfile
+            : null,
+          devUndersideHeightScale: devToolsEnabled
+            ? devUndersideHeightScale
+            : null,
+          devUndersideVerticalDistribution: devToolsEnabled
+            ? devUndersideVerticalDistribution
+            : null,
+          devSlopeInsetPerSide: devToolsEnabled ? devSlopeInsetPerSide : null,
+        })
+
+        logMultiExportStart(snapshot)
+        setExportPhase(ExportPhase.PREPARING_BLANK)
+
+        const exportResult = await runExactExportJob(snapshot, {
+          onProgress: ({ phase }) => {
+            switch (phase) {
+              case 'preparing-blank':
+                setExportPhase(ExportPhase.PREPARING_BLANK)
+                setExportProgressDetail(null)
+                break
+              case 'combining-cutters':
+                setExportPhase(ExportPhase.COMBINING_CUTTERS)
+                setExportProgressDetail(null)
+                break
+              case 'subtracting-cutouts':
+                setExportPhase(ExportPhase.SUBTRACTING_CUTOUTS)
+                setExportProgressDetail(null)
+                break
+              default:
+                break
+            }
+          },
+          onCutterProgress: ({ index, total }) => {
+            setExportPhase(ExportPhase.PREPARING_CUTTER)
+            setExportProgressDetail({
+              cutterIndex: index,
+              cutterTotal: total,
+            })
+          },
+          onCutterPrepared: (info) => {
+            logMultiExportCutter(info)
+          },
+        })
+
+        exportGeometryToDispose = exportResult
+        const authoritativeGeometry = exportResult.authoritativeGeometry
+
+        setExportPhase(ExportPhase.VALIDATING)
+        const validation = validateBooleanCutoutForExport(authoritativeGeometry)
+        if (!validation.ok) {
+          logExportValidationDiagnostics(validation, 'export')
+          setExportPhase(ExportPhase.FAILED)
+          setExportFeedback(formatExportValidationUserMessage(validation))
+          setExportFeedbackTone('error')
+          return
+        }
+
+        setExportPhase(ExportPhase.BUILDING_STL)
+        setExportProgressDetail(null)
+        await new Promise((resolve) => requestAnimationFrame(resolve))
+        setExportPhase(ExportPhase.DOWNLOADING)
+
+        const { filename, outputByteLength } = exportBooleanCutoutStl({
+          authoritativeGeometry,
+          sourceFileName: primaryObject.sourceFileName,
+          gridX: snapshot.gridfinitySettings.gridX,
+          gridY: snapshot.gridfinitySettings.gridY,
+          multiObject: true,
+        })
+
+        logMultiExportComplete({
+          exportKey: snapshot.fingerprint,
+          cutterCount: snapshot.enabledObjectCount,
+          totalMs: performance.now() - exportStartedAt,
+          outputTriangleCount: validation.triangleCount,
+          outputByteLength,
+        })
+
+        setExportPhase(ExportPhase.COMPLETE)
+        setExportFeedback(`Saved ${filename}`)
+        setExportFeedbackTone('success')
+        return
+      }
+
       const needsFreshCutout =
         isCutoutStale ||
         geometryMode === GeometryMode.GENERATING_EXACT ||
@@ -1292,7 +1396,9 @@ export function useCutoutRegeneration({
         return
       }
 
-      setExportPhase(ExportPhase.EXPORTING)
+      setExportPhase(ExportPhase.BUILDING_STL)
+      await new Promise((resolve) => requestAnimationFrame(resolve))
+      setExportPhase(ExportPhase.DOWNLOADING)
 
       const { filename } = exportBooleanCutoutStl({
         authoritativeGeometry: authoritativeRef.current,
@@ -1311,12 +1417,18 @@ export function useCutoutRegeneration({
       }
       setExportPhase(ExportPhase.FAILED)
       setExportFeedback(
-        error instanceof Error
-          ? error.message
-          : 'Export failed — Try again',
+        error?.objectId
+          ? formatExportCutterFailure(error)
+          : error instanceof Error
+            ? error.message
+            : 'Export failed — Try again',
       )
       setExportFeedbackTone('error')
     } finally {
+      if (exportGeometryToDispose) {
+        disposeBooleanCutoutGeometryPair(exportGeometryToDispose)
+      }
+      setExportProgressDetail(null)
       if (devExportTimeoutId) {
         clearTimeout(devExportTimeoutId)
       }
@@ -1324,10 +1436,15 @@ export function useCutoutRegeneration({
     }
   }, [
     cutoutError,
+    devExteriorFootprintProfile,
+    devSlopeInsetPerSide,
+    devToolsEnabled,
+    devUndersideHeightScale,
+    devUndersideStyle,
+    devUndersideVerticalDistribution,
     geometryMode,
     generationFingerprint,
-    gridfinitySettings.gridX,
-    gridfinitySettings.gridY,
+    gridfinitySettings,
     isCutoutStale,
     regenerateCutoutNow,
     cutoutObjects,
@@ -1344,7 +1461,7 @@ export function useCutoutRegeneration({
   const exportStlDisabled =
     !cutoutObjects?.length || isExportInProgress(exportPhase)
 
-  const exportStlLabel = getExportButtonLabel(exportPhase)
+  const exportStlLabel = getExportButtonLabel(exportPhase, exportProgressDetail)
   const exportLoading = isExportInProgress(exportPhase)
 
   return {

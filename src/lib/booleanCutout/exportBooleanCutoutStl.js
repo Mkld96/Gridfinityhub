@@ -41,6 +41,7 @@ export function exportBooleanCutoutStl({
     return {
       filename,
       triangleCount: validation.triangleCount,
+      outputByteLength: buffer.byteLength,
     }
   } finally {
     exportGeometry.dispose()

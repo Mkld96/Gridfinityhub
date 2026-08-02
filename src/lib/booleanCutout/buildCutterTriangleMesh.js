@@ -78,7 +78,9 @@ export function buildCuttersForCutoutObjects(cutoutObjects, binPreviewBase) {
       )
       cutters.push(cutter)
     } catch (error) {
-      error.objectName = object.name
+      error.objectId = object.id
+      error.objectName = object.name ?? object.sourceFileName
+      error.stage = error.stage ?? 'cutter-preparation'
       throw error
     }
   }

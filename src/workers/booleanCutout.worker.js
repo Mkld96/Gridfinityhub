@@ -157,12 +157,19 @@ function getOrBuildBlankManifold(wasm, block, timings) {
   return blankBuild
 }
 
-function createCombinedCutterManifold(wasm, cutters, timings) {
+function createCombinedCutterManifold(
+  wasm,
+  cutters,
+  timings,
+  { blockManifold = null, skipNonIntersecting = false } = {},
+) {
   if (!cutters?.length) {
     throw new Error('No cutter meshes provided.')
   }
 
   let combined = null
+  const nonIntersecting = []
+
   for (let index = 0; index < cutters.length; index += 1) {
     const cutter = cutters[index]
     let cutterManifold = null
@@ -172,6 +179,18 @@ function createCombinedCutterManifold(wasm, cutters, timings) {
         throw new Error(
           `Cutter mesh is empty after Manifold import (${cutter.objectName ?? `object ${index + 1}`}).`,
         )
+      }
+
+      if (skipNonIntersecting && blockManifold) {
+        const intersection = blockManifold.intersect(cutterManifold)
+        const intersectsBlank = !intersection.isEmpty()
+        intersection.delete?.()
+        if (!intersectsBlank) {
+          nonIntersecting.push(cutter.objectName ?? `object ${index + 1}`)
+          cutterManifold.delete?.()
+          cutterManifold = null
+          continue
+        }
       }
 
       if (!combined) {
@@ -195,6 +214,17 @@ function createCombinedCutterManifold(wasm, cutters, timings) {
       }
       throw error
     }
+  }
+
+  if (!combined) {
+    if (skipNonIntersecting) {
+      return { combined: null, nonIntersecting }
+    }
+    throw new Error('No cutter meshes provided.')
+  }
+
+  if (skipNonIntersecting) {
+    return { combined, nonIntersecting }
   }
 
   return combined
@@ -237,7 +267,11 @@ function runBlankOnlyBuild(wasm, { block }, jobId) {
   }
 }
 
-function runBooleanCutout(wasm, { block, cutters, cutter }, jobId) {
+function runBooleanCutout(
+  wasm,
+  { block, cutters, cutter, skipNonIntersectingCutters = false },
+  jobId,
+) {
   const cutterList = cutters ?? (cutter ? [cutter] : [])
   let blockManifold = null
   let cutterManifold = null
@@ -271,8 +305,39 @@ function runBooleanCutout(wasm, { block, cutters, cutter }, jobId) {
     }
 
     const unionT0 = nowMs()
-    cutterManifold = createCombinedCutterManifold(wasm, cutterList, timings)
+    const unionResult = createCombinedCutterManifold(
+      wasm,
+      cutterList,
+      timings,
+      skipNonIntersectingCutters
+        ? { blockManifold, skipNonIntersecting: true }
+        : {},
+    )
     timings.cutterUnionMs = nowMs() - unionT0
+
+    const nonIntersectingCutters = skipNonIntersectingCutters
+      ? unionResult.nonIntersecting
+      : []
+    cutterManifold = skipNonIntersectingCutters
+      ? unionResult.combined
+      : unionResult
+
+    if (!cutterManifold) {
+      const extractT0 = nowMs()
+      const outMesh = blockManifold.getMesh()
+      const mesh = copyMesh(outMesh)
+      timings.extractMs = nowMs() - extractT0
+
+      return {
+        mesh,
+        blankDiagnostics: {
+          ...blankDiagnostics,
+          nonIntersectingCutters,
+          renderedResultMeshes: 1,
+        },
+        timings,
+      }
+    }
 
     const subtractT0 = nowMs()
     resultManifold = blockManifold.subtract(cutterManifold)
@@ -280,7 +345,7 @@ function runBooleanCutout(wasm, { block, cutters, cutter }, jobId) {
 
     if (resultManifold.isEmpty()) {
       throw new Error(
-        'Boolean result is empty — the cutter may lie entirely outside the block.',
+        'Boolean result is empty — the cutter may remove the entire blank.',
       )
     }
 
@@ -297,6 +362,7 @@ function runBooleanCutout(wasm, { block, cutters, cutter }, jobId) {
     perfVerboseLog('[boolean result]', {
       ...blankDiagnostics,
       resultTriangleCount: resultSummary.triangleCount,
+      nonIntersectingCutters,
     })
 
     return {
@@ -307,6 +373,7 @@ function runBooleanCutout(wasm, { block, cutters, cutter }, jobId) {
         resultBoundaryEdges: resultSummary.boundaryEdgeCount,
         resultNonManifoldEdges: resultSummary.nonManifoldEdgeCount,
         resultDuplicateTriangles: resultSummary.duplicateTriangleCount,
+        nonIntersectingCutters,
         renderedResultMeshes: 1,
       },
       timings,
@@ -319,7 +386,14 @@ function runBooleanCutout(wasm, { block, cutters, cutter }, jobId) {
 }
 
 self.onmessage = async (event) => {
-  const { id, block, cutters, cutter, mode } = event.data ?? {}
+  const {
+    id,
+    block,
+    cutters,
+    cutter,
+    mode,
+    skipNonIntersectingCutters = false,
+  } = event.data ?? {}
   const cutterList = cutters ?? (cutter ? [cutter] : [])
   activeJobId = id
   const totalT0 = nowMs()
@@ -337,7 +411,11 @@ self.onmessage = async (event) => {
     const result =
       mode === 'blank-only'
         ? runBlankOnlyBuild(wasm, { block }, id)
-        : runBooleanCutout(wasm, { block, cutters: cutterList }, id)
+        : runBooleanCutout(
+            wasm,
+            { block, cutters: cutterList, skipNonIntersectingCutters },
+            id,
+          )
 
     if (result.cancelled) {
       self.postMessage({ id, cancelled: true })
