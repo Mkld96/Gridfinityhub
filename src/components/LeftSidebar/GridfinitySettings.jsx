@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useMemo, useState } from 'react'
 import {
   GRID_CELL_MAX,
   GRID_CELL_MIN,
@@ -9,16 +9,26 @@ import CutoutObjectsPanel from './CutoutObjectsPanel.jsx'
 import { setSliderAdjusting } from '../../lib/workspace/editorInteraction.js'
 import './GridfinitySettings.css'
 
-function bindSliderInteractionHandlers() {
+function bindSliderInteractionHandlers({ onStart, onEnd }) {
   return {
-    onPointerDown: () => setSliderAdjusting(true),
-    onPointerUp: () => setSliderAdjusting(false),
-    onPointerLeave: () => setSliderAdjusting(false),
-    onBlur: () => setSliderAdjusting(false),
+    onPointerDown: () => {
+      setSliderAdjusting(true)
+      onStart?.()
+    },
+    onPointerUp: () => {
+      setSliderAdjusting(false)
+      onEnd?.()
+    },
+    onPointerLeave: () => {
+      setSliderAdjusting(false)
+      onEnd?.()
+    },
+    onBlur: () => {
+      setSliderAdjusting(false)
+      onEnd?.()
+    },
   }
 }
-
-const sliderInteractionHandlers = bindSliderInteractionHandlers()
 
 function clampMm(value, min = 1) {
   const parsed = Number.parseFloat(String(value))
@@ -101,6 +111,8 @@ export default function GridfinitySettings({
   disabled,
   settings,
   onChange,
+  onSettingsTransactionStart,
+  onSettingsTransactionCommit,
   onResetPreviewWallHeight,
   onResetPreviewObjectRecess,
   onResetPreviewClearance,
@@ -138,6 +150,15 @@ export default function GridfinitySettings({
   onShowInstantCutoutsChange,
   instantPreviewStatusByObjectId = {},
 }) {
+  const sliderInteractionHandlers = useMemo(
+    () =>
+      bindSliderInteractionHandlers({
+        onStart: onSettingsTransactionStart,
+        onEnd: onSettingsTransactionCommit,
+      }),
+    [onSettingsTransactionCommit, onSettingsTransactionStart],
+  )
+
   function update(field, rawValue, { debounceKind = 'default' } = {}) {
     onChange(
       {

@@ -80,6 +80,7 @@ function EditorBinMesh({
   enabledObjectCount = 0,
   blankGeometry = null,
   exactGeometry = null,
+  exactResultIsCurrent = false,
   isUpdatingBlank = false,
   useInstantCutoutMask = false,
 }) {
@@ -87,14 +88,16 @@ function EditorBinMesh({
 
   const meshRef = useRef(null)
   const retainedGeometryRef = useRef(null)
+  const retainedRenderSourceRef = useRef(null)
 
   const selectedRenderSource = useMemo(
     () =>
       coerceEditorBinRenderSource({
         enabledObjectCount,
         exactResultGeometry: exactGeometry,
+        exactResultIsCurrent,
       }),
-    [enabledObjectCount, exactGeometry],
+    [enabledObjectCount, exactGeometry, exactResultIsCurrent],
   )
 
   const activeBinGeometry = useMemo(
@@ -104,6 +107,7 @@ function EditorBinMesh({
         exactResultGeometry: exactGeometry,
         blankGeometry,
         retainedGeometry: retainedGeometryRef.current,
+        retainedRenderSource: retainedRenderSourceRef.current,
       }),
     [selectedRenderSource, exactGeometry, blankGeometry],
   )
@@ -130,8 +134,9 @@ function EditorBinMesh({
   useLayoutEffect(() => {
     if (isUsableBinGeometry(activeBinGeometry)) {
       retainedGeometryRef.current = activeBinGeometry
+      retainedRenderSourceRef.current = selectedRenderSource
     }
-  }, [activeBinGeometry])
+  }, [activeBinGeometry, selectedRenderSource])
 
   useLayoutEffect(() => {
     const mesh = meshRef.current

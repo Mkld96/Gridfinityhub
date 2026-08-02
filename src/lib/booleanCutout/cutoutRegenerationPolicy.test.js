@@ -66,15 +66,16 @@ describe('cutoutRegenerationPolicy', () => {
     assert.equal(dragging.showExactCutout, true)
   })
 
-  it('keeps stale exact cutout visible for single object', () => {
+  it('hides stale exact cutout for single object', () => {
     const stale = resolveEditorSceneVisibility({
       hasCutoutObjects: true,
       enabledObjectCount: 1,
       hasExactCutoutGeometry: true,
       exportInFlight: false,
+      isExactAuthoritative: false,
     })
-    assert.equal(stale.showEditorBlank, false)
-    assert.equal(stale.showExactCutout, true)
+    assert.equal(stale.showEditorBlank, true)
+    assert.equal(stale.showExactCutout, false)
   })
 
   it('shows editor blank only for multi-object editing', () => {

@@ -24,6 +24,10 @@ export default function TopBar({
   exportLabel,
   exportSummary,
   onExportStl,
+  canUndo,
+  canRedo,
+  onUndo,
+  onRedo,
   projectDirty,
   projectSaving,
   projectLoading,
@@ -49,6 +53,26 @@ export default function TopBar({
         ) : null}
       </div>
       <div className="top-bar__actions">
+        <button
+          type="button"
+          className="top-bar__project-button"
+          onClick={onUndo}
+          disabled={!canUndo || projectBusy}
+          title="Undo (Ctrl+Z)"
+          aria-label="Undo"
+        >
+          Undo
+        </button>
+        <button
+          type="button"
+          className="top-bar__project-button"
+          onClick={onRedo}
+          disabled={!canRedo || projectBusy}
+          title="Redo (Ctrl+Y)"
+          aria-label="Redo"
+        >
+          Redo
+        </button>
         <input
           ref={projectFileInputRef}
           type="file"

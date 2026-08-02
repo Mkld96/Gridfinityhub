@@ -68,6 +68,7 @@ import {
   findBestDragSnap,
   setLiveAlignmentGuides,
 } from '../../lib/cutoutObjects/alignmentSnap.js'
+import { applyingHistoryTransformRef } from '../../lib/project/applyingHistoryTransform.js'
 
 function noopRaycast() {}
 
@@ -83,6 +84,8 @@ function UploadedModel({
   onHorizontalOffsetChange,
   onObjectRecessChange,
   onPatchObjectPositions,
+  onTransformTransactionStart,
+  onTransformDragCommit,
   isSelected = false,
   isMultiSelected = false,
   selectedObjectIds = [],
@@ -599,7 +602,7 @@ function UploadedModel({
     (commitToReact = true) => {
       const group = objectPlacementGroupRef.current
       if (!group) {
-        return
+        return null
       }
 
       const centerBase = getCenteredBasePosition()
@@ -738,8 +741,7 @@ function UploadedModel({
 
         if (
           moveSelectionTogetherRef.current &&
-          session?.groupStarts &&
-          onPatchObjectPositions
+          session?.groupStarts
         ) {
           const deltaX = nextOffset.x - session.startOffsetX
           const deltaZ = nextOffset.z - session.startOffsetZ
@@ -755,11 +757,21 @@ function UploadedModel({
               z: start.offsetZ + deltaZ,
             }
           }
-          onPatchObjectPositions(positionById)
-        } else if (onHorizontalOffsetChange) {
-          onHorizontalOffsetChange(nextOffset)
+          return {
+            type: 'positions',
+            objectId: modelId,
+            positionById,
+          }
+        }
+
+        return {
+          type: 'position',
+          objectId: modelId,
+          offset: nextOffset,
         }
       }
+
+      return null
     },
     [
       autoOrientation,
@@ -767,8 +779,6 @@ function UploadedModel({
       geometry,
       getCenteredBasePosition,
       modelId,
-      onHorizontalOffsetChange,
-      onPatchObjectPositions,
       rotation,
       userRotation,
     ],
@@ -785,7 +795,7 @@ function UploadedModel({
         !placementOptions ||
         !recessClampOptions
       ) {
-        return
+        return null
       }
 
       const deltaY = group.position.y - session.startY
@@ -806,11 +816,16 @@ function UploadedModel({
 
       if (
         commitToReact &&
-        onObjectRecessChange &&
         Math.abs(nextRecessMm - (binPlacement?.objectRecessMm ?? 0)) >= 0.001
       ) {
-        onObjectRecessChange(nextRecessMm)
+        return {
+          type: 'recess',
+          objectId: modelId,
+          recessMm: nextRecessMm,
+        }
       }
+
+      return null
     },
     [
       geometry,
@@ -818,30 +833,31 @@ function UploadedModel({
       placementOptions,
       recessClampOptions,
       binPlacement?.objectRecessMm,
-      onObjectRecessChange,
+      modelId,
     ],
   )
 
   const commitTransformDrag = useCallback(() => {
     const session = dragSessionRef.current
     if (!session) {
-      return
+      return null
     }
 
     recordDragStateCommit()
 
     if (session.axis === 'Y') {
-      syncVerticalRecessFromControls(true)
-      return
+      return syncVerticalRecessFromControls(true)
     }
 
     if (session.axis === 'X' || session.axis === 'Z') {
-      syncHorizontalFromControls(true)
+      return syncHorizontalFromControls(true)
     }
+
+    return null
   }, [syncHorizontalFromControls, syncVerticalRecessFromControls])
 
   const handleTransformObjectChange = useCallback(() => {
-    if (!dragSessionRef.current) {
+    if (applyingHistoryTransformRef.current || !dragSessionRef.current) {
       return
     }
 
@@ -861,6 +877,12 @@ function UploadedModel({
 
   const commitTransformDragRef = useRef(commitTransformDrag)
   commitTransformDragRef.current = commitTransformDrag
+
+  const onTransformTransactionStartRef = useRef(onTransformTransactionStart)
+  onTransformTransactionStartRef.current = onTransformTransactionStart
+
+  const onTransformDragCommitRef = useRef(onTransformDragCommit)
+  onTransformDragCommitRef.current = onTransformDragCommit
 
   const binPlacementRef = useRef(binPlacement)
   binPlacementRef.current = binPlacement
@@ -982,7 +1004,8 @@ function UploadedModel({
       })
 
       const group = objectPlacementGroupRef.current
-      if (event.value && group) {
+      if (event.value && group && !applyingHistoryTransformRef.current) {
+        onTransformTransactionStartRef.current?.({ objectId: modelId })
         const offset = positionOffsetRef.current ?? { x: 0, y: 0, z: 0 }
         const currentBinPlacement = binPlacementRef.current
         const currentGeometry = geometryRef.current
@@ -1030,7 +1053,8 @@ function UploadedModel({
       }
 
       if (!event.value) {
-        commitTransformDragRef.current()
+        const patch = commitTransformDragRef.current()
+        onTransformDragCommitRef.current?.(patch)
         clearLiveAlignmentGuides()
         activeSnapRef.current = null
       }

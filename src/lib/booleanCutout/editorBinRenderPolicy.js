@@ -26,19 +26,56 @@ export function isGeometryDisposed(geometry) {
   return !geometry.attributes?.position
 }
 
+/**
+ * Exact geometry may only drive the editor bin when it matches the current
+ * cutout fingerprint. Existence alone is not enough.
+ */
+export function computeExactResultIsCurrent({
+  exactResultGeometry = null,
+  exactResultFingerprint = null,
+  currentCutoutFingerprint = null,
+  exactResultStale = false,
+} = {}) {
+  const exactResultExists = isUsableBinGeometry(exactResultGeometry)
+  if (!exactResultExists) {
+    return false
+  }
+  if (exactResultStale) {
+    return false
+  }
+  if (
+    exactResultFingerprint == null ||
+    currentCutoutFingerprint == null ||
+    exactResultFingerprint !== currentCutoutFingerprint
+  ) {
+    return false
+  }
+  return true
+}
+
 export function getEditorBinRenderSource({
   enabledObjectCount = 0,
   exactResultGeometry = null,
+  exactResultIsCurrent = null,
+  exactResultFingerprint = null,
+  currentCutoutFingerprint = null,
+  exactResultStale = false,
 }) {
   if (enabledObjectCount >= 2) {
     return 'multi-blank'
   }
 
   if (enabledObjectCount === 1) {
-    if (isUsableBinGeometry(exactResultGeometry)) {
-      return 'single-exact'
-    }
-    return 'single-blank'
+    const isCurrent =
+      exactResultIsCurrent != null
+        ? Boolean(exactResultIsCurrent)
+        : computeExactResultIsCurrent({
+            exactResultGeometry,
+            exactResultFingerprint,
+            currentCutoutFingerprint,
+            exactResultStale,
+          })
+    return isCurrent ? 'single-exact' : 'single-blank'
   }
 
   return 'none'
@@ -69,6 +106,7 @@ export function resolveActiveBinGeometry({
   exactResultGeometry = null,
   blankGeometry = null,
   retainedGeometry = null,
+  retainedRenderSource = null,
 }) {
   let preferred = null
 
@@ -88,7 +126,10 @@ export function resolveActiveBinGeometry({
     return preferred
   }
 
-  if (isUsableBinGeometry(retainedGeometry)) {
+  if (
+    isUsableBinGeometry(retainedGeometry) &&
+    retainedRenderSource === selectedRenderSource
+  ) {
     return retainedGeometry
   }
 
@@ -102,6 +143,7 @@ export function resolveEditorBinDisplayGeometry(params = {}) {
     exactResultGeometry: params.exactResultGeometry,
     blankGeometry: params.blankGeometry,
     retainedGeometry: params.retainedGeometry,
+    retainedRenderSource: params.retainedRenderSource,
   })
 }
 
@@ -110,6 +152,10 @@ export function resolveVisibleBinSource(params = {}) {
   return getEditorBinRenderSource({
     enabledObjectCount: params.enabledObjectCount,
     exactResultGeometry: params.exactResultGeometry,
+    exactResultIsCurrent: params.exactResultIsCurrent,
+    exactResultFingerprint: params.exactResultFingerprint,
+    currentCutoutFingerprint: params.currentCutoutFingerprint,
+    exactResultStale: params.exactResultStale,
   })
 }
 
@@ -138,7 +184,7 @@ export function deriveExactResultStatus({
     if (isExactOutOfDate) {
       return 'stale'
     }
-    return 'ready'
+    return 'current'
   }
 
   if (isGenerating || geometryMode === GeometryMode.GENERATING_EXACT) {
@@ -271,6 +317,10 @@ export function buildEditorBinPolicyFingerprint({
   enabledObjectCount,
   selectedRenderSource,
   exactResultStatus,
+  exactResultExists = false,
+  exactResultValid = false,
+  exactResultFingerprint = null,
+  currentCutoutFingerprint = null,
   exactResultGeometryUuid = null,
   blankGeometryUuid = null,
   editorBinGeometryUuid = null,
@@ -285,6 +335,10 @@ export function buildEditorBinPolicyFingerprint({
     enabledObjectCount,
     selectedRenderSource,
     exactResultStatus,
+    exactResultExists ? 'exists' : 'missing',
+    exactResultValid ? 'valid' : 'invalid',
+    exactResultFingerprint,
+    currentCutoutFingerprint,
     exactResultGeometryUuid,
     blankGeometryUuid,
     editorBinGeometryUuid,
@@ -300,6 +354,8 @@ export function buildEditorBinRenderPolicyReport({
   exactResultGeometry = null,
   blankGeometry = null,
   exactResultStale = false,
+  exactResultFingerprint = null,
+  currentCutoutFingerprint = null,
   isDragging = false,
   isGenerating = false,
   geometryMode = GeometryMode.INTERACTIVE,
@@ -308,10 +364,23 @@ export function buildEditorBinRenderPolicyReport({
 } = {}) {
   const exactResultExists = isUsableBinGeometry(exactResultGeometry)
   const blankGeometryExists = isUsableBinGeometry(blankGeometry)
-  const isExactOutOfDate = exactResultExists && Boolean(exactResultStale)
+  const fingerprintsMatch =
+    exactResultFingerprint != null &&
+    currentCutoutFingerprint != null &&
+    exactResultFingerprint === currentCutoutFingerprint
+  const exactResultValid =
+    exactResultExists && fingerprintsMatch && !exactResultStale
+  const exactResultIsCurrent = computeExactResultIsCurrent({
+    exactResultGeometry,
+    exactResultFingerprint,
+    currentCutoutFingerprint,
+    exactResultStale,
+  })
+  const isExactOutOfDate = exactResultExists && !exactResultIsCurrent
   const selectedRenderSource = coerceEditorBinRenderSource({
     enabledObjectCount,
     exactResultGeometry,
+    exactResultIsCurrent,
   })
   const exactResultStatus = deriveExactResultStatus({
     enabledObjectCount,
@@ -327,9 +396,12 @@ export function buildEditorBinRenderPolicyReport({
     selectedRenderSource,
     exactResultStatus,
     exactResultExists,
-    exactResultValid: exactResultExists && !isExactOutOfDate,
+    exactResultValid,
+    exactResultIsCurrent,
     exactResultStale: isExactOutOfDate,
     exactResultVisible: selectedRenderSource === 'single-exact',
+    exactResultFingerprint,
+    currentCutoutFingerprint,
     exactResultGeometryUuid: exactResultExists ? exactResultGeometry.uuid : null,
     blankGeometryExists,
     blankGeometryUuid: blankGeometryExists ? blankGeometry.uuid : null,

@@ -44,6 +44,16 @@
   outline-offset: 2px;
 }
 
+.upload-stl__button:disabled {
+  cursor: wait;
+  opacity: 0.72;
+}
+
+.upload-stl__status {
+  font-size: 11px;
+  color: var(--color-text-dim);
+}
+
 .upload-stl__filename {
   font-size: 11px;
   color: var(--color-text-dim);

@@ -36,6 +36,16 @@ import { isGridfinityDevToolsEnabled } from './lib/gridfinity/gridfinityDevTools
 import { roundMillimetersForDisplay } from './lib/gridfinity/formatMillimeters.js'
 import { useCutoutRegeneration } from './hooks/useCutoutRegeneration.js'
 import { useProjectPersistence } from './hooks/useProjectPersistence.js'
+import { useProjectHistory } from './hooks/useProjectHistory.js'
+import { createProjectHistorySnapshot } from './lib/project/projectHistory.js'
+import {
+  applyPositionPatchToObjects,
+  applyRecessPatchToObjects,
+  applySinglePositionPatchToObjects,
+  extractObjectTransformFields,
+  TRANSFORM_HISTORY_EPSILON,
+} from './lib/project/transformHistory.js'
+import { logHistoryTransformLive, logHistoryTransformStart } from './lib/project/transformHistoryDiagnostics.js'
 import { GeometryMode } from './lib/booleanCutout/geometryMode.js'
 import { perfMark } from './lib/performance/uploadCutoutPerf.js'
 import { recordAppRender } from './lib/performance/editorRenderPerf.js'
@@ -102,6 +112,10 @@ function App() {
   const [showInstantCutouts, setShowInstantCutouts] = useState(true)
   const [instantPreviewStatusByObjectId, setInstantPreviewStatusByObjectId] = useState({})
   const [autoGridSizeEnabled, setAutoGridSizeEnabled] = useState(true)
+  const gridfinitySettingsRef = useRef(gridfinitySettings)
+  const autoGridSizeEnabledRef = useRef(autoGridSizeEnabled)
+  gridfinitySettingsRef.current = gridfinitySettings
+  autoGridSizeEnabledRef.current = autoGridSizeEnabled
   const [multipleObjectsPanelOpen, setMultipleObjectsPanelOpen] = useState(false)
   const [modelClipboardVersion, setModelClipboardVersion] = useState(0)
   const [devUndersideStyle, setDevUndersideStyle] = useState('detailed')
@@ -118,6 +132,19 @@ function App() {
   )
   const ownedObjectResourcesRef = useRef(new Map())
   const isInitializingUploadRef = useRef(false)
+  const historyCutoutSyncRef = useRef({ revision: 0, direction: null })
+  const historyActionsRef = useRef({
+    recordSnapshot: () => {},
+    clearHistory: () => {},
+    beginTransaction: () => {},
+    commitTransaction: () => false,
+    commitTransactionWithSnapshot: () => false,
+    cancelTransaction: () => {},
+    undo: () => false,
+    redo: () => false,
+    canUndo: false,
+    canRedo: false,
+  })
 
   const selectedObject = useMemo(
     () => getSelectedCutoutObject(cutoutObjects, selectedObjectId),
@@ -242,6 +269,7 @@ function App() {
       object = finalizeFirstObjectPlacement(object, nextSettings)
 
       isInitializingUploadRef.current = true
+      historyActionsRef.current.clearHistory()
 
       setCutoutObjects([object])
       setSelectedObjectId(object.id)
@@ -257,6 +285,7 @@ function App() {
 
   const handleAddModel = useCallback(
     (loadResult) => {
+      historyActionsRef.current.recordSnapshot()
       const provisionalSettings = {
         ...gridfinitySettings,
         previewObjectRecessMm:
@@ -375,6 +404,17 @@ function App() {
     [cutoutObjects],
   )
 
+  const centerModelDisabled = useMemo(() => {
+    const enabledObjects = getEnabledCutoutObjects(cutoutObjects)
+    if (enabledObjects.length === 0) {
+      return true
+    }
+    if (enabledObjects.length === 1) {
+      return false
+    }
+    return !enabledObjects.some((object) => object.id === selectedObjectId)
+  }, [cutoutObjects, selectedObjectId])
+
   const effectiveAutoGridSizeEnabled = isEffectiveAutoGridSizeEnabled(
     autoGridSizeEnabled,
     enabledObjectCount,
@@ -433,6 +473,8 @@ function App() {
     cutoutError,
     booleanCutoutRenderGeometry,
     showBooleanCutoutResult,
+    exactResultFingerprint,
+    currentCutoutFingerprint,
     showUploadedModel,
     showBinShellGuide,
     blankRenderGeometry,
@@ -460,6 +502,7 @@ function App() {
     devToolsEnabled: GRIDFINITY_DEV_TOOLS_ENABLED,
     isInitializingUploadRef,
     accurateBackgroundModel,
+    historyCutoutSyncRef,
   })
 
   useLayoutEffect(() => {
@@ -500,7 +543,58 @@ function App() {
     setAccurateBackgroundModel,
     setCameraFitRevision,
     releaseOwnedObjectResources,
+    onProjectRestored: () => historyActionsRef.current.clearHistory(),
   })
+
+  const projectHistory = useProjectHistory({
+    cutoutObjects,
+    gridfinitySettings,
+    autoGridSizeEnabled,
+    selectedObjectId,
+    selectedObjectIds,
+    setCutoutObjects,
+    setGridfinitySettings,
+    setAutoGridSizeEnabled,
+    setSelectedObjectId,
+    setSelectedObjectIds,
+    historyCutoutSyncRef,
+  })
+
+  historyActionsRef.current = projectHistory
+
+  useEffect(() => {
+    const handleKeyDown = (event) => {
+      if (isTextEditingElement(event.target) || isTextEditingElement(document.activeElement)) {
+        return
+      }
+
+      const key = event.key?.toLowerCase?.() ?? ''
+      const modifier = event.ctrlKey || event.metaKey
+      if (!modifier) {
+        return
+      }
+
+      if (key === 'z' && !event.shiftKey) {
+        if (!projectHistory.canUndo) {
+          return
+        }
+        event.preventDefault()
+        projectHistory.undo()
+        return
+      }
+
+      if (key === 'y' || (key === 'z' && event.shiftKey)) {
+        if (!projectHistory.canRedo) {
+          return
+        }
+        event.preventDefault()
+        projectHistory.redo()
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [projectHistory])
 
   const cutoutStatusTone =
     geometryMode === GeometryMode.ERROR
@@ -728,6 +822,7 @@ function App() {
   }, [])
 
   const handleToggleObjectEnabled = useCallback((objectId) => {
+    historyActionsRef.current.recordSnapshot()
     setRegenDebounceKind('discrete')
     setCutoutObjects((current) =>
       current.map((object) =>
@@ -738,6 +833,7 @@ function App() {
 
   const handleDeleteObject = useCallback(
     (objectId) => {
+      historyActionsRef.current.recordSnapshot()
       setRegenDebounceKind('discrete')
       setCutoutObjects((current) => {
         const next = removeCutoutObject(current, objectId)
@@ -796,6 +892,7 @@ function App() {
       return false
     }
 
+    historyActionsRef.current.recordSnapshot()
     let pasted = null
     setCutoutObjects((current) => {
       pasted = createCutoutObjectFromClipboard(current)
@@ -886,6 +983,7 @@ function App() {
       if (!selectedObjectId || selectedObjectIds.length < 2 || !sharedBinPlacement) {
         return
       }
+      historyActionsRef.current.recordSnapshot()
       const patches = alignObjectsToPrimary({
         objects: cutoutObjects,
         selectedIds: selectedObjectIds,
@@ -910,6 +1008,7 @@ function App() {
       if (selectedObjectIds.length < 3 || !sharedBinPlacement) {
         return
       }
+      historyActionsRef.current.recordSnapshot()
       applyObjectPatches(
         distributeEqualCenters({
           objects: cutoutObjects,
@@ -927,6 +1026,7 @@ function App() {
       if (selectedObjectIds.length < 3 || !sharedBinPlacement) {
         return
       }
+      historyActionsRef.current.recordSnapshot()
       applyObjectPatches(
         distributeEqualGaps({
           objects: cutoutObjects,
@@ -944,6 +1044,7 @@ function App() {
       if (selectedObjectIds.length < 2 || !sharedBinPlacement) {
         return
       }
+      historyActionsRef.current.recordSnapshot()
       applyObjectPatches(
         applyExactGap({
           objects: cutoutObjects,
@@ -1039,6 +1140,7 @@ function App() {
       if (!selectedObject) {
         return
       }
+      historyActionsRef.current.recordSnapshot()
       setRegenDebounceKind('discrete')
       setCutoutObjects((current) =>
         current.map((object) => {
@@ -1058,16 +1160,39 @@ function App() {
   )
 
   const handleCenterModel = useCallback(() => {
-    if (!selectedObject) {
+    const enabledObjects = getEnabledCutoutObjects(cutoutObjectsRef.current)
+    const soleEnabledObject =
+      enabledObjects.length === 1 ? enabledObjects[0] : null
+    const centerTarget =
+      soleEnabledObject ??
+      enabledObjects.find((object) => object.id === selectedObjectIdRef.current) ??
+      null
+
+    if (!centerTarget) {
       return
     }
-    patchSelectedObject({ position: ZERO_OFFSET })
-  }, [patchSelectedObject, selectedObject])
+
+    const offsetX = centerTarget.position?.x ?? 0
+    const offsetZ = centerTarget.position?.z ?? 0
+    if (
+      Math.abs(offsetX) <= TRANSFORM_HISTORY_EPSILON &&
+      Math.abs(offsetZ) <= TRANSFORM_HISTORY_EPSILON
+    ) {
+      return
+    }
+
+    historyActionsRef.current.recordSnapshot()
+    setRegenDebounceKind('discrete')
+    setCutoutObjects((current) =>
+      updateCutoutObject(current, centerTarget.id, { position: ZERO_OFFSET }),
+    )
+  }, [setRegenDebounceKind])
 
   const handleResetPlacement = useCallback(() => {
     if (!selectedObject) {
       return
     }
+    historyActionsRef.current.recordSnapshot()
     setCutoutObjects((current) =>
       current.map((object) =>
         object.id === selectedObject.id
@@ -1079,6 +1204,7 @@ function App() {
   }, [selectedObject])
 
   const handleResetPreviewWallHeight = useCallback(() => {
+    historyActionsRef.current.recordSnapshot()
     setRegenDebounceKind('discrete')
     setGridfinitySettings((current) =>
       refreshPreviewPlacementFields(
@@ -1097,6 +1223,7 @@ function App() {
     if (!selectedObject) {
       return
     }
+    historyActionsRef.current.recordSnapshot()
     setRegenDebounceKind('discrete')
     const nextRecess = roundMillimetersForDisplay(
       gridfinitySettings.suggestedObjectRecessMm,
@@ -1122,6 +1249,7 @@ function App() {
     if (!selectedObject) {
       return
     }
+    historyActionsRef.current.recordSnapshot()
     setRegenDebounceKind('discrete')
     const nextClearance = roundMillimetersForDisplay(
       gridfinitySettings.suggestedPreviewClearanceMm,
@@ -1145,6 +1273,9 @@ function App() {
 
   const handleGridfinitySettingsChange = useCallback(
     (next, { debounceKind = 'default' } = {}) => {
+      if (debounceKind !== 'slider') {
+        historyActionsRef.current.recordSnapshot()
+      }
       setRegenDebounceKind(debounceKind)
 
       if (next.gridX !== undefined || next.gridY !== undefined) {
@@ -1192,12 +1323,100 @@ function App() {
   )
 
   const handleUseRecommendedGridSize = useCallback(() => {
+    historyActionsRef.current.recordSnapshot()
     setRegenDebounceKind('discrete')
     setGridfinitySettings((current) => ({
       ...current,
       gridX: clampGridCellCount(current.suggestedGridX),
       gridY: clampGridCellCount(current.suggestedGridY),
     }))
+  }, [setRegenDebounceKind])
+
+  const handleSettingsTransactionStart = useCallback(() => {
+    historyActionsRef.current.beginTransaction()
+  }, [])
+
+  const handleSettingsTransactionCommit = useCallback(() => {
+    historyActionsRef.current.commitTransaction()
+  }, [])
+
+  const handleTransformTransactionStart = useCallback(({ objectId } = {}) => {
+    const object =
+      cutoutObjectsRef.current.find((entry) => entry.id === objectId) ?? null
+    if (object) {
+      logHistoryTransformStart({
+        objectId,
+        startTransform: extractObjectTransformFields(object),
+      })
+    }
+    historyActionsRef.current.beginTransaction()
+  }, [])
+
+  const handleTransformDragCommit = useCallback((patch) => {
+    if (!patch) {
+      historyActionsRef.current.cancelTransaction()
+      return
+    }
+
+    setRegenDebounceKind('transform')
+
+    let nextObjects = cutoutObjectsRef.current
+    let nextGridfinitySettings = gridfinitySettingsRef.current
+
+    if (patch.type === 'positions') {
+      nextObjects = applyPositionPatchToObjects(nextObjects, patch.positionById)
+    } else if (patch.type === 'position') {
+      nextObjects = applySinglePositionPatchToObjects(
+        nextObjects,
+        patch.objectId,
+        patch.offset,
+      )
+    } else if (patch.type === 'recess') {
+      nextObjects = applyRecessPatchToObjects(
+        nextObjects,
+        patch.objectId,
+        patch.recessMm,
+      )
+      const updatedObject =
+        nextObjects.find((object) => object.id === patch.objectId) ?? null
+      if (updatedObject) {
+        nextGridfinitySettings = refreshPreviewPlacementFields(
+          {
+            ...nextGridfinitySettings,
+            previewObjectRecessMm: patch.recessMm,
+          },
+          cutoutObjectToModelView(updatedObject),
+        )
+      }
+    }
+
+    const changedObject =
+      nextObjects.find((object) => object.id === patch.objectId) ?? null
+    if (changedObject) {
+      logHistoryTransformLive({
+        objectId: changedObject.id,
+        finalTransform: extractObjectTransformFields(changedObject),
+      })
+    }
+
+    setCutoutObjects(nextObjects)
+    if (nextGridfinitySettings !== gridfinitySettingsRef.current) {
+      setGridfinitySettings(nextGridfinitySettings)
+    }
+
+    const snapshot = createProjectHistorySnapshot({
+      cutoutObjects: nextObjects,
+      gridfinitySettings: nextGridfinitySettings,
+      autoGridSizeEnabled: autoGridSizeEnabledRef.current,
+    })
+
+    const committed = historyActionsRef.current.commitTransactionWithSnapshot(
+      snapshot,
+      { objectId: patch.objectId ?? null },
+    )
+    if (!committed) {
+      historyActionsRef.current.cancelTransaction()
+    }
   }, [setRegenDebounceKind])
 
   const cameraFitKey = cameraFitRevision
@@ -1228,6 +1447,10 @@ function App() {
         exportLabel={exportStlLabel}
         exportSummary={exportSummary}
         onExportStl={handleExportStl}
+        canUndo={projectHistory.canUndo}
+        canRedo={projectHistory.canRedo}
+        onUndo={projectHistory.undo}
+        onRedo={projectHistory.redo}
         projectDirty={projectDirty}
         projectSaving={projectSaving}
         projectLoading={projectLoading}
@@ -1247,9 +1470,12 @@ function App() {
           onRotate90Y={() => handleRotate90('y')}
           onRotate90Z={() => handleRotate90('z')}
           onCenterModel={handleCenterModel}
+          centerModelDisabled={centerModelDisabled}
           onResetPlacement={handleResetPlacement}
           gridfinitySettings={gridfinitySettings}
           onGridfinitySettingsChange={handleGridfinitySettingsChange}
+          onSettingsTransactionStart={handleSettingsTransactionStart}
+          onSettingsTransactionCommit={handleSettingsTransactionCommit}
           onResetPreviewWallHeight={handleResetPreviewWallHeight}
           onResetPreviewObjectRecess={handleResetPreviewObjectRecess}
           onResetPreviewClearance={handleResetPreviewClearance}
@@ -1310,6 +1536,8 @@ function App() {
           onObjectRecessChange={handleObjectRecessChange}
           onSelectObject={handleSelectObject}
           onPatchObjectPositions={handlePatchObjectPositions}
+          onTransformTransactionStart={handleTransformTransactionStart}
+          onTransformDragCommit={handleTransformDragCommit}
           selectedObjectIds={selectedObjectIds}
           resolveCutoutObject={resolveCutoutObject}
           snapAlignmentEnabled={snapAlignmentEnabled}
@@ -1319,6 +1547,8 @@ function App() {
           showBinShellGuide={showBinShellGuide}
           showBooleanCutoutResult={showBooleanCutoutResult}
           booleanCutoutRenderGeometry={booleanCutoutRenderGeometry}
+          exactResultFingerprint={exactResultFingerprint}
+          currentCutoutFingerprint={currentCutoutFingerprint}
           blankRenderGeometry={blankRenderGeometry}
           isUpdatingBlank={isUpdatingBlank}
           blankCacheKey={blankCacheKey}

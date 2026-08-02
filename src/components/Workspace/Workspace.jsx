@@ -16,6 +16,8 @@ export default function Workspace({
   onObjectRecessChange,
   onSelectObject,
   onPatchObjectPositions,
+  onTransformTransactionStart,
+  onTransformDragCommit,
   selectedObjectIds = [],
   resolveCutoutObject = null,
   snapAlignmentEnabled = true,
@@ -25,6 +27,8 @@ export default function Workspace({
   showBinShellGuide,
   showBooleanCutoutResult,
   booleanCutoutRenderGeometry,
+  exactResultFingerprint = null,
+  currentCutoutFingerprint = null,
   blankRenderGeometry,
   isUpdatingBlank,
   blankCacheKey = null,
@@ -55,6 +59,8 @@ export default function Workspace({
           onObjectRecessChange={onObjectRecessChange}
           onSelectObject={onSelectObject}
           onPatchObjectPositions={onPatchObjectPositions}
+          onTransformTransactionStart={onTransformTransactionStart}
+          onTransformDragCommit={onTransformDragCommit}
           selectedObjectIds={selectedObjectIds}
           resolveCutoutObject={resolveCutoutObject}
           snapAlignmentEnabled={snapAlignmentEnabled}
@@ -63,6 +69,8 @@ export default function Workspace({
           showBinShellGuide={showBinShellGuide}
           showBooleanCutoutResult={showBooleanCutoutResult}
           booleanCutoutRenderGeometry={booleanCutoutRenderGeometry}
+          exactResultFingerprint={exactResultFingerprint}
+          currentCutoutFingerprint={currentCutoutFingerprint}
           blankRenderGeometry={blankRenderGeometry}
           isUpdatingBlank={isUpdatingBlank}
           blankCacheKey={blankCacheKey}

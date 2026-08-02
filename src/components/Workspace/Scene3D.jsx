@@ -28,6 +28,9 @@ import InstantCutoutPassDiagnostics from './InstantCutoutPassDiagnostics.jsx'
 import InstantCutoutExperimentalCleanup from './InstantCutoutExperimentalCleanup.jsx'
 import WorkspaceRenderOwnerDiagnostics from './WorkspaceRenderOwnerDiagnostics.jsx'
 import EditorBinRenderPolicyDiagnostics from './EditorBinRenderPolicyDiagnostics.jsx'
+import {
+  computeExactResultIsCurrent,
+} from '../../lib/booleanCutout/editorBinRenderPolicy.js'
 import { GeometryMode } from '../../lib/booleanCutout/geometryMode.js'
 import { diagnosticsEnabled } from '../../lib/diagnostics/gridfinityDiagnostics.js'
 
@@ -40,6 +43,8 @@ function Scene3D({
   onObjectRecessChange,
   onSelectObject,
   onPatchObjectPositions,
+  onTransformTransactionStart,
+  onTransformDragCommit,
   selectedObjectIds = [],
   resolveCutoutObject = null,
   snapAlignmentEnabled = true,
@@ -49,6 +54,8 @@ function Scene3D({
   showBinShellGuide = false,
   showBooleanCutoutResult = false,
   booleanCutoutRenderGeometry = null,
+  exactResultFingerprint = null,
+  currentCutoutFingerprint = null,
   blankRenderGeometry = null,
   isUpdatingBlank = false,
   blankCacheKey = null,
@@ -135,6 +142,22 @@ function Scene3D({
     [multiObjectEditor, stencilSupported, closedProxyCount, showInstantCutoutsActive],
   )
 
+  const exactResultIsCurrent = useMemo(
+    () =>
+      computeExactResultIsCurrent({
+        exactResultGeometry: booleanCutoutRenderGeometry,
+        exactResultFingerprint,
+        currentCutoutFingerprint,
+        exactResultStale: isCutoutStale,
+      }),
+    [
+      booleanCutoutRenderGeometry,
+      exactResultFingerprint,
+      currentCutoutFingerprint,
+      isCutoutStale,
+    ],
+  )
+
   return (
     <Canvas
       className="workspace__canvas"
@@ -169,6 +192,8 @@ function Scene3D({
             exactResultGeometry={booleanCutoutRenderGeometry}
             blankGeometry={blankRenderGeometry}
             exactResultStale={isCutoutStale}
+            exactResultFingerprint={exactResultFingerprint}
+            currentCutoutFingerprint={currentCutoutFingerprint}
             geometryMode={geometryMode}
             blankRequestPending={blankRequestPending || isUpdatingBlank}
             blankCacheKey={blankCacheKey}
@@ -226,6 +251,8 @@ function Scene3D({
                     onHorizontalOffsetChange={onHorizontalOffsetChange}
                     onObjectRecessChange={onObjectRecessChange}
                     onPatchObjectPositions={onPatchObjectPositions}
+                    onTransformTransactionStart={onTransformTransactionStart}
+                    onTransformDragCommit={onTransformDragCommit}
                     isSelected={isSelected}
                     isMultiSelected={isMultiSelected}
                     selectedObjectIds={selectedObjectIds}
@@ -248,7 +275,8 @@ function Scene3D({
             <EditorBinMesh
               enabledObjectCount={enabledObjectCount}
               blankGeometry={blankRenderGeometry}
-              exactGeometry={booleanCutoutRenderGeometry}
+              exactGeometry={exactResultIsCurrent ? booleanCutoutRenderGeometry : null}
+              exactResultIsCurrent={exactResultIsCurrent}
               isUpdatingBlank={isUpdatingBlank}
               useInstantCutoutMask={shouldMountInstantCutoutsActive}
             />

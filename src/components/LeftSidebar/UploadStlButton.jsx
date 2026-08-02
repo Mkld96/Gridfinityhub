@@ -2,11 +2,22 @@ import { useId, useRef, useState } from 'react'
 import { uploadStlFile } from '../../lib/uploadStlFile.js'
 import './UploadStlButton.css'
 
-export default function UploadStlButton({ onStlLoaded, disabled = false }) {
+function formatLoadedModelStatus(loadedModelCount) {
+  if (loadedModelCount <= 0) {
+    return null
+  }
+  if (loadedModelCount === 1) {
+    return '1 model loaded'
+  }
+  return `${loadedModelCount} models loaded`
+}
+
+export default function UploadStlButton({ onStlLoaded, loadedModelCount = 0 }) {
   const inputId = useId()
   const inputRef = useRef(null)
   const [fileName, setFileName] = useState(null)
   const [loading, setLoading] = useState(false)
+  const loadedStatus = formatLoadedModelStatus(loadedModelCount)
 
   async function handleFileChange(event) {
     const file = event.target.files?.[0]
@@ -43,11 +54,16 @@ export default function UploadStlButton({ onStlLoaded, disabled = false }) {
       <button
         type="button"
         className="upload-stl__button"
-        disabled={loading || disabled}
+        disabled={loading}
         onClick={() => inputRef.current?.click()}
       >
-        {loading ? 'Loading…' : disabled ? 'Model loaded' : 'Upload STL'}
+        {loading ? 'Uploading…' : 'Upload model'}
       </button>
+      {loadedStatus ? (
+        <p className="upload-stl__status" aria-live="polite">
+          {loadedStatus}
+        </p>
+      ) : null}
       {fileName ? (
         <p className="upload-stl__filename">{fileName}</p>
       ) : null}

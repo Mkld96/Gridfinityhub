@@ -1,5 +1,14 @@
 import { GRIDFINITY_BLANK_GENERATOR } from '../gridfinity/blankBody/buildGridfinityBlankBody.js'
 
+function serializeQuaternionForFingerprint(quaternion) {
+  return {
+    x: quaternion?.x ?? 0,
+    y: quaternion?.y ?? 0,
+    z: quaternion?.z ?? 0,
+    w: quaternion?.w ?? 1,
+  }
+}
+
 function serializeCutoutObjectForFingerprint(object) {
   return {
     id: object.id,
@@ -13,6 +22,8 @@ function serializeCutoutObjectForFingerprint(object) {
     recessMm: object.recessMm ?? 0,
     clearanceMm: object.clearanceMm ?? 0,
     enabled: object.enabled !== false,
+    autoOrientation: serializeQuaternionForFingerprint(object.autoOrientation),
+    userRotation: serializeQuaternionForFingerprint(object.userRotation),
   }
 }
 

@@ -90,6 +90,7 @@ export function useProjectPersistence({
   setAccurateBackgroundModel,
   setCameraFitRevision,
   releaseOwnedObjectResources,
+  onProjectRestored,
 }) {
   const [projectSaving, setProjectSaving] = useState(false)
   const [projectLoading, setProjectLoading] = useState(false)
@@ -232,9 +233,11 @@ export function useProjectPersistence({
         gridfinitySettings: restored.gridfinitySettings,
         autoGridSizeEnabled: restored.autoGridSizeEnabled,
       })
+      onProjectRestored?.()
     },
     [
       isInitializingUploadRef,
+      onProjectRestored,
       releaseOwnedObjectResources,
       setAccurateBackgroundModel,
       setAutoGridSizeEnabled,

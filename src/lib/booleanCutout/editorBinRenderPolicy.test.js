@@ -6,6 +6,7 @@ import {
   buildEditorBinRenderPolicyReport,
   classifyEditorBinPolicyState,
   coerceEditorBinRenderSource,
+  computeExactResultIsCurrent,
   deriveExactResultStatus,
   EDITOR_BIN_BLANK_STUCK_MS,
   EditorBinPolicyState,
@@ -25,11 +26,13 @@ const EXACT = {
 }
 
 describe('editorBinRenderPolicy', () => {
-  it('shows a single exact result for one enabled object when exact geometry exists', () => {
+  it('shows a single exact result only when the exact result is current', () => {
     assert.equal(
       getEditorBinRenderSource({
         enabledObjectCount: 1,
         exactResultGeometry: EXACT,
+        exactResultFingerprint: 'fp-a',
+        currentCutoutFingerprint: 'fp-a',
       }),
       'single-exact',
     )
@@ -45,18 +48,22 @@ describe('editorBinRenderPolicy', () => {
     )
   })
 
-  it('prefers exact over blank for one object even when stale flags would hide it', () => {
+  it('falls back to single blank when exact geometry exists but is stale', () => {
     const report = buildEditorBinRenderPolicyReport({
       enabledObjectCount: 1,
       exactResultGeometry: EXACT,
       blankGeometry: BLANK,
       exactResultStale: true,
+      exactResultFingerprint: 'fp-old',
+      currentCutoutFingerprint: 'fp-new',
       isGenerating: true,
     })
 
-    assert.equal(report.selectedRenderSource, 'single-exact')
-    assert.equal(report.exactResultVisible, true)
+    assert.equal(report.selectedRenderSource, 'single-blank')
+    assert.equal(report.exactResultVisible, false)
     assert.equal(report.exactResultStatus, 'stale')
+    assert.equal(report.exactResultValid, false)
+    assert.equal(report.exactResultIsCurrent, false)
   })
 
   it('does not mark a missing exact result as stale', () => {
@@ -65,6 +72,8 @@ describe('editorBinRenderPolicy', () => {
       exactResultGeometry: null,
       blankGeometry: BLANK,
       exactResultStale: true,
+      exactResultFingerprint: null,
+      currentCutoutFingerprint: 'fp-new',
       isGenerating: false,
     })
 
@@ -79,8 +88,28 @@ describe('editorBinRenderPolicy', () => {
       getEditorBinRenderSource({
         enabledObjectCount: 2,
         exactResultGeometry: EXACT,
+        exactResultIsCurrent: true,
       }),
       'multi-blank',
+    )
+  })
+
+  it('requires fingerprint match for exactResultIsCurrent', () => {
+    assert.equal(
+      computeExactResultIsCurrent({
+        exactResultGeometry: EXACT,
+        exactResultFingerprint: 'fp-a',
+        currentCutoutFingerprint: 'fp-b',
+      }),
+      false,
+    )
+    assert.equal(
+      computeExactResultIsCurrent({
+        exactResultGeometry: EXACT,
+        exactResultFingerprint: 'fp-a',
+        currentCutoutFingerprint: 'fp-a',
+      }),
+      true,
     )
   })
 
@@ -90,10 +119,23 @@ describe('editorBinRenderPolicy', () => {
       exactResultGeometry: null,
       blankGeometry: null,
       retainedGeometry: BLANK,
+      retainedRenderSource: 'single-blank',
     })
 
     assert.equal(retained, BLANK)
     assert.equal(isUsableBinGeometry(retained), true)
+  })
+
+  it('does not reuse retained exact geometry when switching to blank', () => {
+    const retained = resolveActiveBinGeometry({
+      selectedRenderSource: 'single-blank',
+      exactResultGeometry: null,
+      blankGeometry: null,
+      retainedGeometry: EXACT,
+      retainedRenderSource: 'single-exact',
+    })
+
+    assert.equal(retained, null)
   })
 
   it('keeps resolveEditorBinDisplayGeometry as an alias', () => {
@@ -102,6 +144,7 @@ describe('editorBinRenderPolicy', () => {
       exactResultGeometry: null,
       blankGeometry: null,
       retainedGeometry: BLANK,
+      retainedRenderSource: 'single-blank',
     })
 
     assert.equal(retained, BLANK)
@@ -128,14 +171,14 @@ describe('editorBinRenderPolicy', () => {
     )
   })
 
-  it('derives exact result status when ready', () => {
+  it('derives exact result status when current', () => {
     assert.equal(
       deriveExactResultStatus({
         enabledObjectCount: 1,
         exactResultGeometry: EXACT,
         geometryMode: GeometryMode.EXACT_READY,
       }),
-      'ready',
+      'current',
     )
   })
 
@@ -234,6 +277,10 @@ describe('editorBinRenderPolicy', () => {
       enabledObjectCount: 1,
       selectedRenderSource: 'single-blank',
       exactResultStatus: 'pending',
+      exactResultExists: false,
+      exactResultValid: false,
+      exactResultFingerprint: null,
+      currentCutoutFingerprint: 'fp-a',
       visibleBinCount: 0,
       blankRequestPending: true,
       blankRequestId: 3,
@@ -245,6 +292,10 @@ describe('editorBinRenderPolicy', () => {
       enabledObjectCount: 1,
       selectedRenderSource: 'single-blank',
       exactResultStatus: 'pending',
+      exactResultExists: false,
+      exactResultValid: false,
+      exactResultFingerprint: null,
+      currentCutoutFingerprint: 'fp-a',
       visibleBinCount: 0,
       blankRequestPending: true,
       blankRequestId: 3,

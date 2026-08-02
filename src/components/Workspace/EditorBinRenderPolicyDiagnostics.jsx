@@ -47,6 +47,13 @@ function collectSecondaryViolations(snapshot, multiObject) {
 
   if (
     snapshot.selectedRenderSource === 'single-exact' &&
+    (!snapshot.exactResultValid || snapshot.exactResultStatus === 'stale')
+  ) {
+    violations.push('staleExactSelectedAsCurrent')
+  }
+
+  if (
+    snapshot.selectedRenderSource === 'single-exact' &&
     snapshot.exactResultGeometryUuid &&
     snapshot.editorBinGeometryUuid &&
     snapshot.exactResultGeometryUuid !== snapshot.editorBinGeometryUuid
@@ -78,6 +85,8 @@ export default function EditorBinRenderPolicyDiagnostics({
   exactResultGeometry = null,
   blankGeometry = null,
   exactResultStale = false,
+  exactResultFingerprint = null,
+  currentCutoutFingerprint = null,
   geometryMode = GeometryMode.INTERACTIVE,
   blankRequestPending = false,
   blankCacheKey = null,
@@ -138,6 +147,8 @@ export default function EditorBinRenderPolicyDiagnostics({
       exactResultGeometry,
       blankGeometry,
       exactResultStale,
+      exactResultFingerprint,
+      currentCutoutFingerprint,
       isDragging: isEditorInteracting(),
       isGenerating: geometryMode === GeometryMode.GENERATING_EXACT,
       geometryMode,
@@ -168,6 +179,10 @@ export default function EditorBinRenderPolicyDiagnostics({
       enabledObjectCount: snapshot.enabledObjectCount,
       selectedRenderSource: snapshot.selectedRenderSource,
       exactResultStatus: snapshot.exactResultStatus,
+      exactResultExists: snapshot.exactResultExists,
+      exactResultValid: snapshot.exactResultValid,
+      exactResultFingerprint: snapshot.exactResultFingerprint,
+      currentCutoutFingerprint: snapshot.currentCutoutFingerprint,
       exactResultGeometryUuid: snapshot.exactResultGeometryUuid,
       blankGeometryUuid: snapshot.blankGeometryUuid,
       editorBinGeometryUuid: snapshot.editorBinGeometryUuid,

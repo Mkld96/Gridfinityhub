@@ -26,8 +26,8 @@ export function isInitialExactScheduleTrigger(trigger) {
   return INITIAL_EXACT_SCHEDULE_TRIGGERS.has(trigger)
 }
 
-export function isInteractionExactScheduleTrigger(trigger) {
-  return trigger === 'deferred-after-interaction'
+export function isHistoryExactScheduleTrigger(trigger) {
+  return trigger === 'history-undo' || trigger === 'history-redo'
 }
 
 /**
@@ -103,11 +103,15 @@ export function shouldShowExactCutoutMesh({
   enabledObjectCount,
   hasExactCutoutGeometry,
   exportInFlight,
+  isExactAuthoritative = true,
 }) {
   if (enabledObjectCount !== 1) {
     return false
   }
   if (exportInFlight) {
+    return false
+  }
+  if (!isExactAuthoritative) {
     return false
   }
   return Boolean(hasExactCutoutGeometry)
@@ -119,19 +123,20 @@ export function shouldShowEditorBlank(hasCutoutObjects) {
 
 /**
  * Editor scene visibility — stable bin mesh with layer visibility only.
- * Exact geometry stays visible during drag and while stale; only multi-object
- * or missing exact geometry shows the lightweight blank layer.
+ * Exact geometry is shown only when it matches the authoritative fingerprint.
  */
 export function resolveEditorSceneVisibility({
   hasCutoutObjects,
   enabledObjectCount,
   hasExactCutoutGeometry,
   exportInFlight,
+  isExactAuthoritative = true,
 }) {
   const showExactCutout = shouldShowExactCutoutMesh({
     enabledObjectCount,
     hasExactCutoutGeometry,
     exportInFlight,
+    isExactAuthoritative,
   })
 
   const showEditorBlank =

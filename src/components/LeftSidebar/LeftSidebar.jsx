@@ -15,8 +15,11 @@ export default function LeftSidebar({
   onRotate90Z,
   onCenterModel,
   onResetPlacement,
+  centerModelDisabled = true,
   gridfinitySettings,
   onGridfinitySettingsChange,
+  onSettingsTransactionStart,
+  onSettingsTransactionCommit,
   onResetPreviewWallHeight,
   onResetPreviewObjectRecess,
   onResetPreviewClearance,
@@ -73,12 +76,16 @@ export default function LeftSidebar({
       <div className="sidebar__content">
         <section className="sidebar__section">
           <h3 className="sidebar__section-title">Model</h3>
-          <UploadStlButton onStlLoaded={onStlLoaded} disabled={hasModel} />
+          <UploadStlButton
+            onStlLoaded={onStlLoaded}
+            loadedModelCount={cutoutObjects.length}
+          />
         </section>
         <section className="sidebar__section">
           <h3 className="sidebar__section-title">Placement</h3>
           <ModelPlacementControls
             disabled={!hasModel}
+            centerModelDisabled={centerModelDisabled}
             onRotate90X={onRotate90X}
             onRotate90Y={onRotate90Y}
             onRotate90Z={onRotate90Z}
@@ -92,6 +99,8 @@ export default function LeftSidebar({
             disabled={!hasModel}
             settings={gridfinitySettings}
             onChange={onGridfinitySettingsChange}
+            onSettingsTransactionStart={onSettingsTransactionStart}
+            onSettingsTransactionCommit={onSettingsTransactionCommit}
             onResetPreviewWallHeight={onResetPreviewWallHeight}
             onResetPreviewObjectRecess={onResetPreviewObjectRecess}
             onResetPreviewClearance={onResetPreviewClearance}

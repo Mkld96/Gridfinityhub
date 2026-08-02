@@ -57,11 +57,18 @@ import {
 } from '../lib/booleanCutout/geometryMode.js'
 import {
   CutoutRequestType,
+  isHistoryExactScheduleTrigger,
   isInitialExactScheduleTrigger,
   resolveEditorSceneVisibility,
   resolveExactScheduleSkipReason,
   shouldRunBackgroundExactGeneration,
 } from '../lib/booleanCutout/cutoutRegenerationPolicy.js'
+import {
+  logCutoutResultDiscarded,
+  logHistoryCutoutRegeneration,
+  logHistoryCutoutSync,
+} from '../lib/booleanCutout/cutoutHistoryDiagnostics.js'
+import { extractObjectTransformFields } from '../lib/project/transformHistory.js'
 import {
   beginInteractionRegenerationSession,
   getEditorRenderPerfCounters,
@@ -127,12 +134,14 @@ export function useCutoutRegeneration({
   devToolsEnabled,
   isInitializingUploadRef,
   accurateBackgroundModel = true,
+  historyCutoutSyncRef = null,
 }) {
   const [geometryMode, setGeometryMode] = useState(GeometryMode.INTERACTIVE)
   const [booleanCutoutRenderGeometry, setBooleanCutoutRenderGeometry] =
     useState(null)
   const [cutoutSessionKey, setCutoutSessionKey] = useState(null)
   const [cutoutError, setCutoutError] = useState(null)
+  const [exactResultFingerprint, setExactResultFingerprint] = useState(null)
   const [exportPhase, setExportPhase] = useState(ExportPhase.IDLE)
   const [exportProgressDetail, setExportProgressDetail] = useState(null)
   const [exportFeedback, setExportFeedback] = useState(null)
@@ -166,6 +175,8 @@ export function useCutoutRegeneration({
   const previousEnabledObjectCountRef = useRef(0)
   const prevAccurateBackgroundModelRef = useRef(accurateBackgroundModel)
   const scheduleBackgroundExactGenerationRef = useRef(null)
+  const consumedHistoryRevisionRef = useRef(0)
+  const historyRegenerationContextRef = useRef(null)
 
   cutoutObjectsRef.current = cutoutObjects
   accurateBackgroundModelRef.current = accurateBackgroundModel
@@ -255,6 +266,7 @@ export function useCutoutRegeneration({
     renderGeometryRef.current = null
     setBooleanCutoutRenderGeometry(null)
     setCutoutSessionKey(null)
+    setExactResultFingerprint(null)
     storedFingerprintRef.current = null
     pendingApplyRef.current = null
     activeFingerprintRef.current = null
@@ -314,7 +326,16 @@ export function useCutoutRegeneration({
 
   const applyGenerationResult = useCallback(
     (requestId, fingerprint, result, sessionKey, requestType) => {
+      const currentFingerprint = generationFingerprintRef.current
+      const enabledCount = getEnabledCutoutObjects(cutoutObjectsRef.current).length
+
       if (requestId !== latestRequestIdRef.current) {
+        logCutoutResultDiscarded({
+          requestId,
+          resultFingerprint: fingerprint,
+          currentFingerprint,
+          reason: 'superseded-request',
+        })
         recordBooleanRequestSuperseded({
           requestId,
           reason: 'stale-request-id-on-apply',
@@ -326,7 +347,13 @@ export function useCutoutRegeneration({
         return false
       }
 
-      if (fingerprint !== generationFingerprintRef.current) {
+      if (fingerprint !== currentFingerprint) {
+        logCutoutResultDiscarded({
+          requestId,
+          resultFingerprint: fingerprint,
+          currentFingerprint,
+          reason: 'stale-fingerprint',
+        })
         recordBooleanRequestSuperseded({
           requestId,
           reason: 'stale-fingerprint-on-apply',
@@ -338,11 +365,16 @@ export function useCutoutRegeneration({
         return false
       }
 
-      const enabledCount = getEnabledCutoutObjects(cutoutObjectsRef.current).length
       if (
         requestType === CutoutRequestType.SINGLE_BACKGROUND &&
         enabledCount !== 1
       ) {
+        logCutoutResultDiscarded({
+          requestId,
+          resultFingerprint: fingerprint,
+          currentFingerprint,
+          reason: 'mode-changed',
+        })
         recordBooleanRequestSuperseded({
           requestId,
           reason: 'single-background-with-multi-object',
@@ -361,6 +393,7 @@ export function useCutoutRegeneration({
 
       authoritativeRef.current = result.authoritativeGeometry
       storedFingerprintRef.current = fingerprint
+      setExactResultFingerprint(fingerprint)
       activeFingerprintRef.current = fingerprint
       setCutoutError(null)
       setDevUndersideFlushDiagnostics(
@@ -403,6 +436,20 @@ export function useCutoutRegeneration({
         objectCount: enabledCount,
         requestType,
       })
+
+      const historyContext = historyRegenerationContextRef.current
+      if (historyContext?.fingerprint === fingerprint) {
+        logHistoryCutoutRegeneration({
+          direction: historyContext.direction,
+          objectId: historyContext.objectId,
+          fingerprint,
+          requestId,
+          reusedCache: historyContext.reusedCache,
+          oldResultHidden: historyContext.oldResultHidden,
+          completed: true,
+        })
+        historyRegenerationContextRef.current = null
+      }
 
       return true
     },
@@ -477,12 +524,22 @@ export function useCutoutRegeneration({
       if (cached) {
         activeRequestIdRef.current = null
         if (requestId !== latestRequestIdRef.current) {
+          logCutoutResultDiscarded({
+            requestId,
+            resultFingerprint: fingerprint,
+            currentFingerprint: generationFingerprintRef.current,
+            reason: 'superseded-request',
+          })
           recordBooleanRequestSuperseded({
             requestId,
             reason: 'stale-before-cache-apply',
           })
           disposeBooleanCutoutGeometryPair(cached)
           return false
+        }
+        const historyContext = historyRegenerationContextRef.current
+        if (historyContext?.fingerprint === fingerprint) {
+          historyContext.reusedCache = true
         }
         return tryApplyGenerationResult(
           requestId,
@@ -526,6 +583,12 @@ export function useCutoutRegeneration({
         activeRequestIdRef.current = null
 
         if (requestId !== latestRequestIdRef.current) {
+          logCutoutResultDiscarded({
+            requestId,
+            resultFingerprint: fingerprint,
+            currentFingerprint: generationFingerprintRef.current,
+            reason: 'superseded-request',
+          })
           recordBooleanRequestSuperseded({
             requestId,
             reason: 'stale-after-worker',
@@ -720,6 +783,10 @@ export function useCutoutRegeneration({
 
       latestRequestIdRef.current += 1
       const requestId = latestRequestIdRef.current
+      const historyContext = historyRegenerationContextRef.current
+      if (historyContext?.fingerprint === fingerprint) {
+        historyContext.requestId = requestId
+      }
       const resolvedRequestType =
         trigger === 'export-immediate'
           ? CutoutRequestType.EXPORT_EXACT
@@ -802,6 +869,19 @@ export function useCutoutRegeneration({
       }
 
       if (skipReason === 'already-authoritative') {
+        const historyContext = historyRegenerationContextRef.current
+        if (historyContext?.fingerprint === fingerprint) {
+          logHistoryCutoutRegeneration({
+            direction: historyContext.direction,
+            objectId: historyContext.objectId,
+            fingerprint,
+            requestId: activeRequestIdRef.current ?? latestRequestIdRef.current,
+            reusedCache: true,
+            oldResultHidden: historyContext.oldResultHidden,
+            completed: true,
+          })
+          historyRegenerationContextRef.current = null
+        }
         setGeometryMode(GeometryMode.EXACT_READY)
         logScheduleCutout({ ...logBase, skipped: skipReason })
         return
@@ -843,7 +923,9 @@ export function useCutoutRegeneration({
         markActiveJobStale('geometry-change')
       }
 
-      const debounceMs = getBackgroundExactDebounceMs(enabledCount)
+      const debounceMs = isHistoryExactScheduleTrigger(trigger)
+        ? CUTOUT_REGEN_DISCRETE_DEBOUNCE_MS
+        : getBackgroundExactDebounceMs(enabledCount)
 
       clearDeferredCutout('scheduled-directly')
 
@@ -935,11 +1017,65 @@ export function useCutoutRegeneration({
     if (generationFingerprint === prevFingerprintRef.current) {
       return
     }
+
     prevFingerprintRef.current = generationFingerprint
-    scheduleBackgroundExactGeneration('fingerprint-change', 'fingerprint-effect')
+    const sync = historyCutoutSyncRef?.current
+    const historyJustApplied =
+      sync &&
+      sync.revision > consumedHistoryRevisionRef.current &&
+      (sync.direction === 'undo' || sync.direction === 'redo')
+
+    let trigger = 'fingerprint-change'
+    if (historyJustApplied) {
+      consumedHistoryRevisionRef.current = sync.revision
+      trigger = sync.direction === 'redo' ? 'history-redo' : 'history-undo'
+
+      const enabledObjects = getEnabledCutoutObjects(cutoutObjects)
+      const primaryObject = enabledObjects[0] ?? null
+      const transform = extractObjectTransformFields(primaryObject)
+      const fingerprintsDiffer =
+        storedFingerprintRef.current != null &&
+        storedFingerprintRef.current !== generationFingerprint
+
+      logHistoryCutoutSync({
+        objectId: primaryObject?.id ?? null,
+        historyDirection: sync.direction,
+        guideTransform: transform,
+        authoritativeTransform: transform,
+        previousFingerprint: storedFingerprintRef.current,
+        restoredFingerprint: generationFingerprint,
+        fingerprintsDiffer,
+      })
+
+      if (enabledObjects.length === 1 && fingerprintsDiffer) {
+        historyRegenerationContextRef.current = {
+          direction: sync.direction,
+          objectId: primaryObject?.id ?? null,
+          fingerprint: generationFingerprint,
+          reusedCache: false,
+          oldResultHidden: Boolean(booleanCutoutRenderGeometry),
+        }
+      }
+    } else if (
+      storedFingerprintRef.current != null &&
+      storedFingerprintRef.current !== generationFingerprint
+    ) {
+      if (
+        activeRequestIdRef.current != null &&
+        activeFingerprintRef.current !== generationFingerprint
+      ) {
+        markActiveJobStale('fingerprint-changed')
+      }
+    }
+
+    scheduleBackgroundExactGeneration(trigger, 'fingerprint-effect')
   }, [
+    booleanCutoutRenderGeometry,
+    cutoutObjects,
     generationFingerprint,
+    historyCutoutSyncRef,
     isInitializingUploadRef,
+    markActiveJobStale,
     scheduleBackgroundExactGeneration,
   ])
 
@@ -1157,12 +1293,14 @@ export function useCutoutRegeneration({
         enabledObjectCount,
         hasExactCutoutGeometry: Boolean(booleanCutoutRenderGeometry),
         exportInFlight: isExportInProgress(exportPhase),
+        isExactAuthoritative: !isCutoutStale,
       }),
     [
       cutoutObjects?.length,
       enabledObjectCount,
       booleanCutoutRenderGeometry,
       exportPhase,
+      isCutoutStale,
     ],
   )
 
@@ -1471,6 +1609,8 @@ export function useCutoutRegeneration({
     cutoutStatusMessage,
     cutoutError,
     booleanCutoutRenderGeometry,
+    exactResultFingerprint,
+    currentCutoutFingerprint: generationFingerprint,
     showBooleanCutoutResult,
     showEditorBlank,
     showUploadedModel,

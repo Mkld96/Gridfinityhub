@@ -8,6 +8,7 @@ export default function ModelPlacementControls({
   onRotate90Z,
   onCenterModel,
   onResetPlacement,
+  centerModelDisabled = true,
 }) {
   return (
     <div className="model-placement">
@@ -40,7 +41,7 @@ export default function ModelPlacementControls({
       <button
         type="button"
         className="sidebar-action sidebar-action--emphasis"
-        disabled={disabled}
+        disabled={centerModelDisabled}
         onClick={onCenterModel}
       >
         Center Model
