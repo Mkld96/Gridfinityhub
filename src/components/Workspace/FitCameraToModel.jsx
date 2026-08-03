@@ -7,6 +7,10 @@ import {
 } from '../../lib/modelOrientation/modelView.js'
 import { resolveModelPlacement } from '../../lib/modelOrientation/resolveModelPlacement.js'
 import { isCameraInteracting } from '../../lib/workspace/cameraInteraction.js'
+import {
+  markCameraFitApplied,
+  shouldApplyCameraFit,
+} from '../../lib/workspace/cameraFitState.js'
 
 const DEFAULT_VIEW_DIRECTION = new THREE.Vector3(1, 0.75, 1).normalize()
 const FIT_MARGIN = 1.35
@@ -48,8 +52,6 @@ function FitCameraToModel({
   const controls = useThree((state) => state.controls)
   const camera = useThree((state) => state.camera)
   const invalidate = useThree((state) => state.invalidate)
-  const lastFitKeyRef = useRef(null)
-
   const sceneRef = useRef({
     geometry,
     autoOrientation,
@@ -66,7 +68,7 @@ function FitCameraToModel({
   }
 
   useLayoutEffect(() => {
-    if (fitKey == null || fitKey === lastFitKeyRef.current) {
+    if (!shouldApplyCameraFit(fitKey)) {
       return
     }
 
@@ -91,7 +93,7 @@ function FitCameraToModel({
       return
     }
 
-    lastFitKeyRef.current = fitKey
+    markCameraFitApplied(fitKey)
 
     const rotation = getCombinedRotation(
       currentAutoOrientation,

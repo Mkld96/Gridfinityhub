@@ -37,13 +37,23 @@ import { roundMillimetersForDisplay } from './lib/gridfinity/formatMillimeters.j
 import { useCutoutRegeneration } from './hooks/useCutoutRegeneration.js'
 import { useProjectPersistence } from './hooks/useProjectPersistence.js'
 import { useProjectHistory } from './hooks/useProjectHistory.js'
+import { useResponsiveShell } from './hooks/useResponsiveShell.js'
+import { planCenterModelCommit } from './lib/project/centerModelCommit.js'
+import { logCenterModelCommit } from './lib/project/centerModelDiagnostics.js'
+import {
+  createCenterOperationId,
+  logCenterTraceStart,
+} from './lib/project/centerModelTrace.js'
 import { createProjectHistorySnapshot } from './lib/project/projectHistory.js'
+import {
+  setSliderAdjusting,
+  setTransformDragging,
+} from './lib/workspace/editorInteraction.js'
 import {
   applyPositionPatchToObjects,
   applyRecessPatchToObjects,
   applySinglePositionPatchToObjects,
   extractObjectTransformFields,
-  TRANSFORM_HISTORY_EPSILON,
 } from './lib/project/transformHistory.js'
 import { logHistoryTransformLive, logHistoryTransformStart } from './lib/project/transformHistoryDiagnostics.js'
 import { GeometryMode } from './lib/booleanCutout/geometryMode.js'
@@ -133,6 +143,8 @@ function App() {
   const ownedObjectResourcesRef = useRef(new Map())
   const isInitializingUploadRef = useRef(false)
   const historyCutoutSyncRef = useRef({ revision: 0, direction: null })
+  const centerModelRegenerationRef = useRef(null)
+  const pendingCenterOperationRef = useRef(null)
   const historyActionsRef = useRef({
     recordSnapshot: () => {},
     clearHistory: () => {},
@@ -503,6 +515,8 @@ function App() {
     isInitializingUploadRef,
     accurateBackgroundModel,
     historyCutoutSyncRef,
+    centerModelRegenerationRef,
+    pendingCenterOperationRef,
   })
 
   useLayoutEffect(() => {
@@ -561,6 +575,14 @@ function App() {
   })
 
   historyActionsRef.current = projectHistory
+
+  const {
+    leftSidebarOpen,
+    toggleLeftSidebar,
+    closeLeftSidebar,
+    appShellLayoutClasses,
+    isDrawerLayout,
+  } = useResponsiveShell()
 
   useEffect(() => {
     const handleKeyDown = (event) => {
@@ -1160,33 +1182,75 @@ function App() {
   )
 
   const handleCenterModel = useCallback(() => {
-    const enabledObjects = getEnabledCutoutObjects(cutoutObjectsRef.current)
-    const soleEnabledObject =
-      enabledObjects.length === 1 ? enabledObjects[0] : null
-    const centerTarget =
-      soleEnabledObject ??
-      enabledObjects.find((object) => object.id === selectedObjectIdRef.current) ??
-      null
+    setTransformDragging(false)
+    setSliderAdjusting(false)
 
-    if (!centerTarget) {
+    const plan = planCenterModelCommit({
+      cutoutObjects: cutoutObjectsRef.current,
+      selectedObjectId: selectedObjectIdRef.current,
+      gridfinitySettings: gridfinitySettingsRef.current,
+      devToolsEnabled: GRIDFINITY_DEV_TOOLS_ENABLED,
+      devUndersideStyle,
+      devExteriorFootprintProfile,
+      devUndersideHeightScale,
+      devUndersideVerticalDistribution,
+      devSlopeInsetPerSide,
+    })
+
+    if (!plan) {
       return
     }
 
-    const offsetX = centerTarget.position?.x ?? 0
-    const offsetZ = centerTarget.position?.z ?? 0
-    if (
-      Math.abs(offsetX) <= TRANSFORM_HISTORY_EPSILON &&
-      Math.abs(offsetZ) <= TRANSFORM_HISTORY_EPSILON
-    ) {
-      return
-    }
+    logCenterModelCommit({
+      objectId: plan.objectId,
+      previousTransform: plan.previousTransform,
+      centeredTransform: plan.centeredTransform,
+      fingerprintBefore: plan.fingerprintBefore,
+      fingerprintAfter: plan.fingerprintAfter,
+      fingerprintsDiffer: plan.fingerprintsDiffer,
+    })
 
-    historyActionsRef.current.recordSnapshot()
+    const centerOperationId = createCenterOperationId()
+    logCenterTraceStart({
+      centerOperationId,
+      objectId: plan.objectId,
+      enabledObjectCount: getEnabledCutoutObjects(cutoutObjectsRef.current).length,
+      transformBefore: plan.previousTransform,
+      fingerprintBefore: plan.fingerprintBefore,
+    })
+
+    historyActionsRef.current.beginTransaction()
     setRegenDebounceKind('discrete')
-    setCutoutObjects((current) =>
-      updateCutoutObject(current, centerTarget.id, { position: ZERO_OFFSET }),
-    )
-  }, [setRegenDebounceKind])
+    setCutoutObjects(plan.nextObjects)
+
+    const snapshot = createProjectHistorySnapshot({
+      cutoutObjects: plan.nextObjects,
+      gridfinitySettings: gridfinitySettingsRef.current,
+      autoGridSizeEnabled: autoGridSizeEnabledRef.current,
+    })
+    historyActionsRef.current.commitTransactionWithSnapshot(snapshot, {
+      objectId: plan.objectId,
+    })
+
+    pendingCenterOperationRef.current = {
+      centerOperationId,
+      objectId: plan.objectId,
+      fingerprintBefore: plan.fingerprintBefore,
+      fingerprintAfter: plan.fingerprintAfter,
+      fingerprintsDiffer: plan.fingerprintsDiffer,
+      transformBefore: plan.previousTransform,
+      transformAfter: plan.centeredTransform,
+      stateCommitted: false,
+    }
+    centerModelRegenerationRef.current = null
+  }, [
+    devExteriorFootprintProfile,
+    devSlopeInsetPerSide,
+    devUndersideHeightScale,
+    devUndersideStyle,
+    devUndersideVerticalDistribution,
+    setRegenDebounceKind,
+  ])
 
   const handleResetPlacement = useCallback(() => {
     if (!selectedObject) {
@@ -1440,7 +1504,7 @@ function App() {
   )
 
   return (
-    <div className="app-shell">
+    <div className={['app-shell', ...appShellLayoutClasses].join(' ')}>
       <TopBar
         exportDisabled={exportStlDisabled}
         exportLoading={exportLoading}
@@ -1463,7 +1527,17 @@ function App() {
         onProjectFileInputChange={handleProjectFileInputChange}
       />
       <div className="app-body">
+        {isDrawerLayout && leftSidebarOpen ? (
+          <button
+            type="button"
+            className="sidebar-backdrop"
+            onClick={closeLeftSidebar}
+            aria-label="Close tools panel"
+          />
+        ) : null}
         <LeftSidebar
+          showCloseButton={isDrawerLayout}
+          onCloseSidebar={closeLeftSidebar}
           onStlLoaded={handleStlLoaded}
           hasModel={hasModel}
           onRotate90X={() => handleRotate90('x')}
@@ -1527,6 +1601,8 @@ function App() {
           devUndersideFlushDiagnostics={devUndersideFlushDiagnostics}
         />
         <Workspace
+          leftSidebarOpen={leftSidebarOpen}
+          onToggleLeftSidebar={toggleLeftSidebar}
           hasModel={hasModel}
           sceneObjects={sceneObjects}
           sharedBinPlacement={sharedBinPlacement}

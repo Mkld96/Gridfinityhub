@@ -2,11 +2,14 @@ import Scene3D from './Scene3D.jsx'
 import WorkspaceUploadModal from './WorkspaceUploadModal.jsx'
 import WorkspaceCutoutStatus from './WorkspaceCutoutStatus.jsx'
 import GizmoScreenHitAreaOverlay from './GizmoScreenHitAreaOverlay.jsx'
+import SidebarToggle from './SidebarToggle.jsx'
 import { GeometryMode } from '../../lib/booleanCutout/geometryMode.js'
 import { recordWorkspaceRender } from '../../lib/performance/editorRenderPerf.js'
 import './Workspace.css'
 
 export default function Workspace({
+  leftSidebarOpen = true,
+  onToggleLeftSidebar,
   hasModel,
   sceneObjects,
   sharedBinPlacement,
@@ -50,6 +53,12 @@ export default function Workspace({
   return (
     <main className="workspace" aria-label="3D workspace">
       <div className="workspace__viewport">
+        {onToggleLeftSidebar ? (
+          <SidebarToggle
+            isOpen={leftSidebarOpen}
+            onToggle={onToggleLeftSidebar}
+          />
+        ) : null}
         <Scene3D
           sceneObjects={sceneObjects}
           sharedBinPlacement={sharedBinPlacement}

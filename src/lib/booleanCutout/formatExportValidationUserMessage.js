@@ -23,9 +23,24 @@ export function formatExportValidationUserMessage(validation) {
   }
 
   const diagnostics = validation.diagnostics ?? {}
+  const degenerate = diagnostics.degenerateTriangleCount
+  const repeated = diagnostics.repeatedIndexTriangleCount
+  const invalidIndex = diagnostics.invalidIndexCount
   const components = diagnostics.connectedComponentCount
   const boundary = diagnostics.boundaryEdgeCount
   const nonManifold = diagnostics.nonManifoldEdgeCount
+
+  if (degenerate != null && degenerate > 0) {
+    return `Export failed: generated mesh contains ${degenerate} degenerate triangles.`
+  }
+
+  if (repeated != null && repeated > 0) {
+    return `Export failed: generated mesh contains ${repeated} repeated-index triangles.`
+  }
+
+  if (invalidIndex != null && invalidIndex > 0) {
+    return `Export failed: generated mesh contains ${invalidIndex} invalid triangle indices.`
+  }
 
   if (components != null && components !== 1) {
     return 'The cutout is split into separate pieces and cannot be exported as one model.'

@@ -104,3 +104,20 @@ describe('ProjectHistoryManager', () => {
     assert.equal(manager.canRedo, false)
   })
 })
+
+describe('project history snapshot scope', () => {
+  it('stores project edit state only and excludes viewport camera fields', () => {
+    const snapshot = createProjectHistorySnapshot({
+      cutoutObjects: [createObject('a')],
+      gridfinitySettings: { gridX: 2, gridY: 2 },
+      autoGridSizeEnabled: true,
+    })
+
+    assert.equal('camera' in snapshot, false)
+    assert.equal('cameraPosition' in snapshot, false)
+    assert.equal('orbitControlsTarget' in snapshot, false)
+    assert.equal('viewState' in snapshot, false)
+    assert.ok(Array.isArray(snapshot.cutoutObjects))
+    assert.ok(snapshot.gridfinitySettings)
+  })
+})

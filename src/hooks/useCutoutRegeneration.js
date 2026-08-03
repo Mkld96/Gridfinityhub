@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   buildBooleanCutoutGenerationFingerprint,
+  buildCutoutGenerationFingerprintContext,
   isBooleanCutoutResultStale,
 } from '../lib/booleanCutout/booleanCutoutGenerationFingerprint.js'
 import {
@@ -68,6 +69,22 @@ import {
   logHistoryCutoutRegeneration,
   logHistoryCutoutSync,
 } from '../lib/booleanCutout/cutoutHistoryDiagnostics.js'
+import {
+  logCenterModelDebounce,
+  logCenterModelRegeneration,
+  logCenterModelResult,
+  logCenterModelSchedule,
+  logCenterModelFingerprint,
+} from '../lib/project/centerModelDiagnostics.js'
+import {
+  logCenterTraceFailed,
+  logCenterTraceRenderPolicy,
+  logCenterTraceSchedule,
+  logCenterTraceStateCommitted,
+  logCenterTraceWorkerResult,
+  logCenterTraceWorkerStart,
+  resolveCenterTraceRenderSource,
+} from '../lib/project/centerModelTrace.js'
 import { extractObjectTransformFields } from '../lib/project/transformHistory.js'
 import {
   beginInteractionRegenerationSession,
@@ -82,15 +99,19 @@ import {
   recordSingleObjectSchedule,
 } from '../lib/performance/editorRenderPerf.js'
 import {
+  getInitialPhase,
   logScheduleCutout,
   logSkippedDuplicateBooleanRequest,
   logUploadPerfSummary,
   markInitialExactScheduleAccepted,
+  markInitialPhaseComplete,
   perfMark,
+  recordBooleanCacheReplay,
   recordBooleanRequestStarted,
   recordBooleanRequestSuperseded,
   releaseExactGenerationStart,
   shouldSkipDuplicateInitialExactSchedule,
+  shouldSuppressUploadSettlingFingerprintChange,
   tryClaimExactGenerationStart,
   tryClaimUploadInitSchedule,
 } from '../lib/performance/uploadCutoutPerf.js'
@@ -98,6 +119,13 @@ import {
   computeHasValidCutoutResult,
   computeIsCutoutStale,
 } from './cutoutRegenerationDerived.js'
+import {
+  consumeFirstUploadSchedule,
+  createUploadInitScheduleState,
+  markFirstUploadScheduleQueued,
+  markUploadInitReady,
+  shouldQueueFirstUploadSchedule,
+} from '../lib/booleanCutout/uploadInitSchedule.js'
 import { useGridfinityBlank } from './useGridfinityBlank.js'
 
 function buildJobParams({
@@ -135,6 +163,8 @@ export function useCutoutRegeneration({
   isInitializingUploadRef,
   accurateBackgroundModel = true,
   historyCutoutSyncRef = null,
+  centerModelRegenerationRef = null,
+  pendingCenterOperationRef = null,
 }) {
   const [geometryMode, setGeometryMode] = useState(GeometryMode.INTERACTIVE)
   const [booleanCutoutRenderGeometry, setBooleanCutoutRenderGeometry] =
@@ -169,6 +199,7 @@ export function useCutoutRegeneration({
   const wasEditorInteractingRef = useRef(isEditorInteracting())
   const booleansStartedDuringInteractionRef = useRef(0)
   const cutoutObjectsRef = useRef(cutoutObjects)
+  const gridfinitySettingsRef = useRef(gridfinitySettings)
   const accurateBackgroundModelRef = useRef(accurateBackgroundModel)
   const cutoutSessionKeyRef = useRef(cutoutSessionKey)
   const enabledObjectCountRef = useRef(0)
@@ -177,8 +208,11 @@ export function useCutoutRegeneration({
   const scheduleBackgroundExactGenerationRef = useRef(null)
   const consumedHistoryRevisionRef = useRef(0)
   const historyRegenerationContextRef = useRef(null)
+  const pendingFirstUploadScheduleRef = useRef(createUploadInitScheduleState())
+  const pendingScheduleAttemptIdRef = useRef(null)
 
   cutoutObjectsRef.current = cutoutObjects
+  gridfinitySettingsRef.current = gridfinitySettings
   accurateBackgroundModelRef.current = accurateBackgroundModel
   cutoutSessionKeyRef.current = cutoutSessionKey
 
@@ -196,18 +230,15 @@ export function useCutoutRegeneration({
     if (!cutoutObjects?.length) {
       return null
     }
-    return buildBooleanCutoutGenerationFingerprint({
+    return buildCutoutGenerationFingerprintContext({
       cutoutObjects,
       gridfinitySettings,
-      devUndersideStyle: devToolsEnabled ? devUndersideStyle : null,
-      devExteriorFootprintProfile: devToolsEnabled
-        ? devExteriorFootprintProfile
-        : null,
-      devUndersideHeightScale: devToolsEnabled ? devUndersideHeightScale : null,
-      devUndersideVerticalDistribution: devToolsEnabled
-        ? devUndersideVerticalDistribution
-        : null,
-      devSlopeInsetPerSide: devToolsEnabled ? devSlopeInsetPerSide : null,
+      devToolsEnabled,
+      devUndersideStyle,
+      devExteriorFootprintProfile,
+      devUndersideHeightScale,
+      devUndersideVerticalDistribution,
+      devSlopeInsetPerSide,
     })
   }, [
     cutoutObjects,
@@ -229,12 +260,14 @@ export function useCutoutRegeneration({
       computeIsCutoutStale({
         cutoutObjects,
         generationFingerprint,
-        storedFingerprint: storedFingerprintRef.current,
+        storedFingerprint:
+          exactResultFingerprint ?? storedFingerprintRef.current,
         hasAuthoritativeGeometry: Boolean(authoritativeRef.current),
       }),
     [
       cutoutObjects,
       generationFingerprint,
+      exactResultFingerprint,
       geometryMode,
       booleanCutoutRenderGeometry,
       cutoutSessionKey,
@@ -272,6 +305,279 @@ export function useCutoutRegeneration({
     activeFingerprintRef.current = null
     pendingFingerprintRef.current = null
   }, [])
+
+  const logCenterModelRequestIfNeeded = useCallback((fingerprint, requestId) => {
+    const centerContext = centerModelRegenerationRef?.current
+    if (
+      !centerContext ||
+      centerContext.fingerprint !== fingerprint ||
+      centerContext.requestCount > 0
+    ) {
+      return
+    }
+    centerContext.requestCount += 1
+    if (centerContext.centerOperationId) {
+      logCenterTraceWorkerStart({
+        centerOperationId: centerContext.centerOperationId,
+        requestId,
+        fingerprint,
+      })
+    }
+    logCenterModelRegeneration({
+      objectId: centerContext.objectId,
+      fingerprint,
+      requestId,
+      requestCount: centerContext.requestCount,
+    })
+  }, [centerModelRegenerationRef])
+
+  const traceCenterModelScheduleIfNeeded = useCallback(
+    (fingerprint, outcome) => {
+      const centerContext = centerModelRegenerationRef?.current
+      if (
+        !centerContext?.centerOperationId ||
+        centerContext.fingerprint !== fingerprint
+      ) {
+        return
+      }
+      logCenterTraceSchedule({
+        centerOperationId: centerContext.centerOperationId,
+        fingerprint,
+        attempted: outcome.attempted ?? true,
+        accepted: outcome.accepted ?? false,
+        deduplicated: outcome.deduplicated ?? false,
+        suppressionReason: outcome.reason ?? outcome.suppressionReason ?? null,
+        pendingFingerprint: pendingFingerprintRef.current,
+        activeFingerprint: activeFingerprintRef.current,
+        cachedFingerprint: cacheRef.current.peek(fingerprint) ? fingerprint : null,
+      })
+    },
+    [centerModelRegenerationRef],
+  )
+
+  const clearPendingCenterOperation = useCallback(
+    (reason = 'completed') => {
+      if (pendingCenterOperationRef?.current) {
+        pendingCenterOperationRef.current = null
+      }
+      if (reason === 'completed') {
+        return
+      }
+    },
+    [pendingCenterOperationRef],
+  )
+
+  const failPendingCenterOperation = useCallback(
+    (stage, reason) => {
+      const pending = pendingCenterOperationRef?.current
+      if (!pending?.centerOperationId) {
+        return
+      }
+      logCenterTraceFailed({
+        centerOperationId: pending.centerOperationId,
+        objectId: pending.objectId,
+        stage,
+        reason,
+      })
+      pendingCenterOperationRef.current = null
+      centerModelRegenerationRef.current = null
+    },
+    [centerModelRegenerationRef, pendingCenterOperationRef],
+  )
+
+  const commitPendingCenterOperation = useCallback(
+    (generationFingerprint) => {
+      const pending = pendingCenterOperationRef?.current
+      if (!pending || pending.stateCommitted) {
+        return false
+      }
+
+      const enabledObjects = getEnabledCutoutObjects(cutoutObjectsRef.current)
+      const centeredObject =
+        enabledObjects.find((object) => object.id === pending.objectId) ?? null
+      if (!centeredObject) {
+        failPendingCenterOperation(
+          'authoritative-transform-not-updated',
+          'centered-object-missing',
+        )
+        return false
+      }
+
+      const authoritativeTransform = extractObjectTransformFields(centeredObject)
+      const fingerprintAfter = generationFingerprint
+      const fingerprintsDiffer =
+        pending.fingerprintBefore != null &&
+        pending.fingerprintBefore !== fingerprintAfter
+
+      if (!fingerprintsDiffer && pending.fingerprintsDiffer) {
+        failPendingCenterOperation(
+          'fingerprint-unchanged',
+          'authoritative-fingerprint-matches-before',
+        )
+        return false
+      }
+
+      logCenterModelFingerprint({
+        objectId: pending.objectId,
+        transformBefore: pending.transformBefore,
+        transformAfter: pending.transformAfter,
+        fingerprintBefore: pending.fingerprintBefore,
+        fingerprintAfter,
+        fingerprintsDiffer,
+      })
+
+      logCenterTraceStateCommitted({
+        centerOperationId: pending.centerOperationId,
+        objectId: pending.objectId,
+        transformAfter: pending.transformAfter,
+        authoritativeTransform,
+        fingerprintBefore: pending.fingerprintBefore,
+        fingerprintAfter,
+        fingerprintsDiffer,
+      })
+
+      pending.stateCommitted = true
+      pending.fingerprintAfter = fingerprintAfter
+      pending.fingerprintsDiffer = fingerprintsDiffer
+
+      centerModelRegenerationRef.current = {
+        centerOperationId: pending.centerOperationId,
+        objectId: pending.objectId,
+        fingerprint: fingerprintAfter,
+        fingerprintBefore: pending.fingerprintBefore,
+        fingerprintAfter,
+        fingerprintsDiffer,
+        transformBefore: pending.transformBefore,
+        transformAfter: pending.transformAfter,
+        requestCount: 0,
+        fingerprintLogged: true,
+      }
+
+      return true
+    },
+    [centerModelRegenerationRef, failPendingCenterOperation, pendingCenterOperationRef],
+  )
+
+  const logCenterModelScheduleOutcome = useCallback(
+    (fingerprint, outcome) => {
+      const centerContext = centerModelRegenerationRef?.current
+      if (!centerContext || centerContext.fingerprint !== fingerprint) {
+        return
+      }
+      traceCenterModelScheduleIfNeeded(fingerprint, outcome)
+      logCenterModelSchedule({
+        objectId: centerContext.objectId,
+        fingerprint,
+        scheduleAttempted: true,
+        accepted: outcome.accepted,
+        deduplicated: outcome.deduplicated,
+        reason: outcome.reason,
+      })
+    },
+    [centerModelRegenerationRef, traceCenterModelScheduleIfNeeded],
+  )
+
+  const logCenterModelApplyOutcome = useCallback(
+    (requestId, resultFingerprint, accepted, rejectionReason = null) => {
+      const centerContext = centerModelRegenerationRef?.current
+      if (!centerContext || centerContext.fingerprint !== resultFingerprint) {
+        return
+      }
+      if (centerContext.centerOperationId) {
+        logCenterTraceWorkerResult({
+          centerOperationId: centerContext.centerOperationId,
+          requestId,
+          resultFingerprint,
+          currentFingerprint: generationFingerprintRef.current,
+          accepted,
+          rejectionReason,
+        })
+      }
+      logCenterModelResult({
+        requestId,
+        resultFingerprint,
+        currentFingerprint: generationFingerprintRef.current,
+        accepted,
+        rejectionReason,
+      })
+      if (accepted) {
+        clearPendingCenterOperation('completed')
+        centerModelRegenerationRef.current = null
+      }
+    },
+    [centerModelRegenerationRef, clearPendingCenterOperation],
+  )
+
+  const traceCenterModelRenderPolicyIfNeeded = useCallback(
+    ({
+      fingerprint,
+      exactResultExists,
+      exactResultValid,
+      exactResultFingerprint,
+      showExactInEditor,
+      enabledCount,
+      geometryMode,
+    }) => {
+      const centerContext = centerModelRegenerationRef?.current
+      if (
+        !centerContext?.centerOperationId ||
+        centerContext.fingerprint !== fingerprint
+      ) {
+        return
+      }
+      logCenterTraceRenderPolicy({
+        centerOperationId: centerContext.centerOperationId,
+        exactResultExists,
+        exactResultValid,
+        exactResultFingerprint,
+        currentFingerprint: generationFingerprintRef.current,
+        selectedRenderSource: resolveCenterTraceRenderSource({
+          enabledObjectCount: enabledCount,
+          showExactInEditor,
+          geometryMode,
+        }),
+      })
+    },
+    [centerModelRegenerationRef],
+  )
+
+  const hideStaleExactEditorDisplay = useCallback(() => {
+    const stored =
+      exactResultFingerprint ?? storedFingerprintRef.current ?? null
+    const current = generationFingerprintRef.current
+    if (!current || !stored || stored === current) {
+      return
+    }
+    if (!renderGeometryRef.current && !booleanCutoutRenderGeometry) {
+      return
+    }
+    renderGeometryRef.current = null
+    setBooleanCutoutRenderGeometry(null)
+    setGeometryMode((mode) =>
+      mode === GeometryMode.GENERATING_EXACT ? mode : GeometryMode.INTERACTIVE,
+    )
+    const centerContext = centerModelRegenerationRef?.current
+    if (centerContext?.centerOperationId && centerContext.fingerprint === current) {
+      traceCenterModelRenderPolicyIfNeeded({
+        fingerprint: current,
+        exactResultExists: Boolean(authoritativeRef.current),
+        exactResultValid: false,
+        exactResultFingerprint: stored,
+        showExactInEditor: false,
+        enabledCount: getEnabledCutoutObjects(cutoutObjectsRef.current).length,
+        geometryMode: GeometryMode.INTERACTIVE,
+      })
+    }
+  }, [
+    booleanCutoutRenderGeometry,
+    exactResultFingerprint,
+    centerModelRegenerationRef,
+    traceCenterModelRenderPolicyIfNeeded,
+  ])
+
+  useLayoutEffect(() => {
+    hideStaleExactEditorDisplay()
+  }, [generationFingerprint, hideStaleExactEditorDisplay])
 
   const enabledObjectCount = useMemo(
     () => getEnabledCutoutObjects(cutoutObjects).length,
@@ -336,6 +642,12 @@ export function useCutoutRegeneration({
           currentFingerprint,
           reason: 'superseded-request',
         })
+        logCenterModelApplyOutcome(
+          requestId,
+          fingerprint,
+          false,
+          'superseded-request',
+        )
         recordBooleanRequestSuperseded({
           requestId,
           reason: 'stale-request-id-on-apply',
@@ -354,6 +666,12 @@ export function useCutoutRegeneration({
           currentFingerprint,
           reason: 'stale-fingerprint',
         })
+        logCenterModelApplyOutcome(
+          requestId,
+          fingerprint,
+          false,
+          'stale-fingerprint',
+        )
         recordBooleanRequestSuperseded({
           requestId,
           reason: 'stale-fingerprint-on-apply',
@@ -375,6 +693,12 @@ export function useCutoutRegeneration({
           currentFingerprint,
           reason: 'mode-changed',
         })
+        logCenterModelApplyOutcome(
+          requestId,
+          fingerprint,
+          false,
+          'mode-changed',
+        )
         recordBooleanRequestSuperseded({
           requestId,
           reason: 'single-background-with-multi-object',
@@ -451,9 +775,29 @@ export function useCutoutRegeneration({
         historyRegenerationContextRef.current = null
       }
 
+      logCenterModelApplyOutcome(requestId, fingerprint, true, null)
+
+      if (getInitialPhase() === 'pending') {
+        markInitialPhaseComplete(fingerprint)
+      }
+
+      traceCenterModelRenderPolicyIfNeeded({
+        fingerprint,
+        exactResultExists: true,
+        exactResultValid: true,
+        exactResultFingerprint: fingerprint,
+        showExactInEditor,
+        enabledCount,
+        geometryMode: showExactInEditor
+          ? GeometryMode.EXACT_READY
+          : enabledCount >= 2
+            ? GeometryMode.INTERACTIVE
+            : GeometryMode.EXACT_READY,
+      })
+
       return true
     },
-    [devToolsEnabled],
+    [devToolsEnabled, logCenterModelApplyOutcome, traceCenterModelRenderPolicyIfNeeded],
   )
 
   const flushPendingApply = useCallback(() => {
@@ -494,13 +838,37 @@ export function useCutoutRegeneration({
     [applyGenerationResult],
   )
 
+  const buildAuthoritativeJobParams = useCallback(() => {
+    return buildJobParams({
+      cutoutObjects: cutoutObjectsRef.current,
+      gridfinitySettings: gridfinitySettingsRef.current,
+      devUndersideStyle: devToolsEnabled ? devUndersideStyle : undefined,
+      devExteriorFootprintProfile: devToolsEnabled
+        ? devExteriorFootprintProfile
+        : undefined,
+      devUndersideHeightScale: devToolsEnabled ? devUndersideHeightScale : undefined,
+      devUndersideVerticalDistribution: devToolsEnabled
+        ? devUndersideVerticalDistribution
+        : undefined,
+      devSlopeInsetPerSide: devToolsEnabled ? devSlopeInsetPerSide : undefined,
+    })
+  }, [
+    devExteriorFootprintProfile,
+    devSlopeInsetPerSide,
+    devToolsEnabled,
+    devUndersideHeightScale,
+    devUndersideStyle,
+    devUndersideVerticalDistribution,
+  ])
+
   const runGeneration = useCallback(
-    async (requestId, fingerprint, trigger, requestType) => {
-      if (!cutoutObjects?.length || !fingerprint) {
+    async (requestId, fingerprint, trigger, requestType, scheduleAttemptId = null) => {
+      const objects = cutoutObjectsRef.current
+      if (!objects?.length || !fingerprint) {
         return false
       }
 
-      const sessionKey = getCutoutObjectsSignature(cutoutObjects)
+      const sessionKey = getCutoutObjectsSignature(objects)
 
       if (fingerprint === storedFingerprintRef.current && authoritativeRef.current) {
         logSkippedDuplicateBooleanRequest('matches-completed-result')
@@ -508,21 +876,8 @@ export function useCutoutRegeneration({
         return true
       }
 
-      recordBooleanRequestStarted({
-        trigger,
-        requestId,
-        fingerprint,
-        requestType,
-        objectCount: getEnabledCutoutObjects(cutoutObjects).length,
-      })
-      if (trigger === 'deferred-after-interaction') {
-        recordInteractionBooleanRequestStart()
-      }
-      activeFingerprintRef.current = fingerprint
-
       const cached = cacheRef.current.clone(fingerprint)
       if (cached) {
-        activeRequestIdRef.current = null
         if (requestId !== latestRequestIdRef.current) {
           logCutoutResultDiscarded({
             requestId,
@@ -537,6 +892,20 @@ export function useCutoutRegeneration({
           disposeBooleanCutoutGeometryPair(cached)
           return false
         }
+        recordBooleanRequestStarted({
+          trigger,
+          requestId,
+          fingerprint,
+          requestType,
+          objectCount: getEnabledCutoutObjects(objects).length,
+          scheduleAttemptId,
+          acceptedSchedule: scheduleAttemptId != null,
+          isCenterModel:
+            centerModelRegenerationRef?.current?.fingerprint === fingerprint,
+          workerStarted: false,
+        })
+        activeRequestIdRef.current = null
+        activeFingerprintRef.current = fingerprint
         const historyContext = historyRegenerationContextRef.current
         if (historyContext?.fingerprint === fingerprint) {
           historyContext.reusedCache = true
@@ -553,30 +922,29 @@ export function useCutoutRegeneration({
         )
       }
 
+      recordBooleanRequestStarted({
+        trigger,
+        requestId,
+        fingerprint,
+        requestType,
+        objectCount: getEnabledCutoutObjects(objects).length,
+        scheduleAttemptId,
+        acceptedSchedule: scheduleAttemptId != null,
+        isCenterModel:
+          centerModelRegenerationRef?.current?.fingerprint === fingerprint,
+        workerStarted: true,
+      })
+      if (trigger === 'deferred-after-interaction') {
+        recordInteractionBooleanRequestStart()
+      }
+      activeFingerprintRef.current = fingerprint
+
       setGeometryMode(GeometryMode.GENERATING_EXACT)
       activeRequestIdRef.current = requestId
 
       try {
         perfMark('upload.cutout.worker.start')
-        const result = await runBooleanCutoutJob(
-          buildJobParams({
-            cutoutObjects,
-            gridfinitySettings,
-            devUndersideStyle: devToolsEnabled ? devUndersideStyle : undefined,
-            devExteriorFootprintProfile: devToolsEnabled
-              ? devExteriorFootprintProfile
-              : undefined,
-            devUndersideHeightScale: devToolsEnabled
-              ? devUndersideHeightScale
-              : undefined,
-            devUndersideVerticalDistribution: devToolsEnabled
-              ? devUndersideVerticalDistribution
-              : undefined,
-            devSlopeInsetPerSide: devToolsEnabled
-              ? devSlopeInsetPerSide
-              : undefined,
-          }),
-        )
+        const result = await runBooleanCutoutJob(buildAuthoritativeJobParams())
         perfMark('upload.cutout.worker.end')
         recordInteractionWorkerComplete()
 
@@ -637,25 +1005,33 @@ export function useCutoutRegeneration({
       }
     },
     [
+      buildAuthoritativeJobParams,
+      centerModelRegenerationRef,
       tryApplyGenerationResult,
-      devExteriorFootprintProfile,
-      devSlopeInsetPerSide,
-      devToolsEnabled,
-      devUndersideHeightScale,
-      devUndersideStyle,
-      devUndersideVerticalDistribution,
-      gridfinitySettings,
-      cutoutObjects,
     ],
   )
 
   const cancelPendingDebounce = useCallback(() => {
+    const hadTimer = debounceTimerRef.current != null
+    const pendingFingerprint = pendingFingerprintRef.current
     if (debounceTimerRef.current != null) {
       clearTimeout(debounceTimerRef.current)
       debounceTimerRef.current = null
     }
+    if (hadTimer && pendingFingerprint) {
+      const centerContext = centerModelRegenerationRef?.current
+      if (centerContext?.fingerprint === pendingFingerprint) {
+        logCenterModelDebounce({
+          objectId: centerContext.objectId,
+          fingerprint: pendingFingerprint,
+          scheduled: false,
+          cancelled: true,
+          fired: false,
+        })
+      }
+    }
     pendingFingerprintRef.current = null
-  }, [])
+  }, [centerModelRegenerationRef])
 
   const markActiveJobStale = useCallback((reason) => {
     if (activeRequestIdRef.current != null) {
@@ -692,13 +1068,71 @@ export function useCutoutRegeneration({
     )
   }, [])
 
+  const applyCachedExactGeneration = useCallback(
+    (fingerprint, trigger) => {
+      const objects = cutoutObjectsRef.current
+      if (!objects?.length || !fingerprint) {
+        return { applied: false, reason: 'missing-input' }
+      }
+
+      const cached = cacheRef.current.clone(fingerprint)
+      if (!cached) {
+        return { applied: false, reason: 'no-cache' }
+      }
+
+      latestRequestIdRef.current += 1
+      const requestId = latestRequestIdRef.current
+      logCenterModelRequestIfNeeded(fingerprint, requestId)
+
+      recordBooleanCacheReplay({
+        trigger,
+        requestId,
+        fingerprint,
+        isCenterModel:
+          centerModelRegenerationRef?.current?.fingerprint === fingerprint,
+      })
+
+      activeFingerprintRef.current = fingerprint
+      activeRequestIdRef.current = null
+
+      const sessionKey = getCutoutObjectsSignature(objects)
+      const applied = tryApplyGenerationResult(
+        requestId,
+        fingerprint,
+        {
+          ...cached,
+          blankDiagnostics: null,
+        },
+        sessionKey,
+        CutoutRequestType.SINGLE_BACKGROUND,
+      )
+
+      if (!applied) {
+        return { applied: false, reason: 'apply-rejected', requestId }
+      }
+
+      if (getInitialPhase() === 'pending') {
+        markInitialPhaseComplete(fingerprint)
+      }
+
+      return { applied: true, reason: 'cache-reused', requestId }
+    },
+    [
+      centerModelRegenerationRef,
+      logCenterModelRequestIfNeeded,
+      tryApplyGenerationResult,
+    ],
+  )
+
   const startExactGenerationNow = useCallback(
     (trigger, fingerprint, caller = trigger) => {
-      if (!cutoutObjects?.length || !fingerprint) {
+      const objects = cutoutObjectsRef.current
+      if (!objects?.length || !fingerprint) {
         return
       }
 
-      const enabledCount = getEnabledCutoutObjects(cutoutObjects).length
+      const enabledCount = getEnabledCutoutObjects(objects).length
+      const accurateBackground = accurateBackgroundModelRef.current
       const skipReason = resolveExactScheduleSkipReason({
         fingerprint,
         trigger,
@@ -710,7 +1144,7 @@ export function useCutoutRegeneration({
         debouncePending: false,
         isInitializingUpload: Boolean(isInitializingUploadRef?.current),
         enabledObjectCount: enabledCount,
-        accurateBackgroundModel,
+        accurateBackgroundModel: accurateBackground,
         editorInteracting: isEditorInteracting(),
       })
 
@@ -765,7 +1199,7 @@ export function useCutoutRegeneration({
 
       if (
         trigger !== 'export-immediate' &&
-        !shouldRunBackgroundExactGeneration(enabledCount, accurateBackgroundModel)
+        !shouldRunBackgroundExactGeneration(enabledCount, accurateBackground)
       ) {
         return
       }
@@ -783,6 +1217,7 @@ export function useCutoutRegeneration({
 
       latestRequestIdRef.current += 1
       const requestId = latestRequestIdRef.current
+      logCenterModelRequestIfNeeded(fingerprint, requestId)
       const historyContext = historyRegenerationContextRef.current
       if (historyContext?.fingerprint === fingerprint) {
         historyContext.requestId = requestId
@@ -791,20 +1226,22 @@ export function useCutoutRegeneration({
         trigger === 'export-immediate'
           ? CutoutRequestType.EXPORT_EXACT
           : CutoutRequestType.SINGLE_BACKGROUND
+      const scheduleAttemptId = pendingScheduleAttemptIdRef.current
+      pendingScheduleAttemptIdRef.current = null
       void runGeneration(
         requestId,
         fingerprint,
         trigger,
         resolvedRequestType,
+        scheduleAttemptId,
       ).finally(() => {
         releaseExactGenerationStart(fingerprint)
       })
     },
     [
-      accurateBackgroundModel,
       isInitializingUploadRef,
+      logCenterModelRequestIfNeeded,
       markActiveJobStale,
-      cutoutObjects,
       runGeneration,
       deferCutoutUntilInteractionEnds,
     ],
@@ -813,11 +1250,13 @@ export function useCutoutRegeneration({
   const scheduleBackgroundExactGeneration = useCallback(
     (trigger, caller = trigger) => {
       const fingerprint = generationFingerprintRef.current
-      if (!cutoutObjects?.length || !fingerprint) {
+      const objects = cutoutObjectsRef.current
+      if (!objects?.length || !fingerprint) {
         return
       }
 
-      const enabledCount = getEnabledCutoutObjects(cutoutObjects).length
+      const enabledCount = getEnabledCutoutObjects(objects).length
+      const accurateBackground = accurateBackgroundModelRef.current
       const logBase = {
         trigger,
         caller,
@@ -840,7 +1279,7 @@ export function useCutoutRegeneration({
         debouncePending: debounceTimerRef.current != null,
         isInitializingUpload: Boolean(isInitializingUploadRef?.current),
         enabledObjectCount: enabledCount,
-        accurateBackgroundModel,
+        accurateBackgroundModel: accurateBackground,
         editorInteracting: isEditorInteracting(),
       })
 
@@ -859,6 +1298,11 @@ export function useCutoutRegeneration({
         }
         clearDeferredCutout('multi-object-no-background')
         enterInteractiveMode()
+        traceCenterModelScheduleIfNeeded(fingerprint, {
+          accepted: false,
+          deduplicated: false,
+          reason: skipReason,
+        })
         logScheduleCutout({ ...logBase, skipped: skipReason })
         return
       }
@@ -883,6 +1327,11 @@ export function useCutoutRegeneration({
           historyRegenerationContextRef.current = null
         }
         setGeometryMode(GeometryMode.EXACT_READY)
+        traceCenterModelScheduleIfNeeded(fingerprint, {
+          accepted: false,
+          deduplicated: true,
+          reason: skipReason,
+        })
         logScheduleCutout({ ...logBase, skipped: skipReason })
         return
       }
@@ -892,14 +1341,45 @@ export function useCutoutRegeneration({
         skipReason === 'already-scheduled-same-fingerprint' ||
         skipReason === 'initializing-upload'
       ) {
+        traceCenterModelScheduleIfNeeded(fingerprint, {
+          accepted: false,
+          deduplicated: true,
+          reason: skipReason,
+        })
         logScheduleCutout({ ...logBase, skipped: skipReason })
         return
+      }
+
+      if (
+        cacheRef.current.peek(fingerprint) &&
+        trigger !== 'export-immediate'
+      ) {
+        const cacheOutcome = applyCachedExactGeneration(fingerprint, trigger)
+        logScheduleCutout({
+          ...logBase,
+          skipped: cacheOutcome.applied
+            ? 'cache-reused'
+            : 'cache-reuse-failed',
+        })
+        logCenterModelScheduleOutcome(fingerprint, {
+          accepted: cacheOutcome.applied,
+          deduplicated: cacheOutcome.applied,
+          reason: cacheOutcome.reason,
+        })
+        if (cacheOutcome.applied) {
+          return
+        }
       }
 
       if (
         isInitialExactScheduleTrigger(trigger) &&
         shouldSkipDuplicateInitialExactSchedule(fingerprint)
       ) {
+        traceCenterModelScheduleIfNeeded(fingerprint, {
+          accepted: false,
+          deduplicated: true,
+          reason: 'already-initial-scheduled-same-fingerprint',
+        })
         logScheduleCutout({
           ...logBase,
           skipped: 'already-initial-scheduled-same-fingerprint',
@@ -910,6 +1390,11 @@ export function useCutoutRegeneration({
       if (skipReason === 'editor-interacting') {
         deferCutoutUntilInteractionEnds(trigger, fingerprint)
         logScheduleCutout({ ...logBase, skipped: skipReason })
+        logCenterModelScheduleOutcome(fingerprint, {
+          accepted: false,
+          deduplicated: false,
+          reason: skipReason,
+        })
         return
       }
 
@@ -925,15 +1410,22 @@ export function useCutoutRegeneration({
 
       const debounceMs = isHistoryExactScheduleTrigger(trigger)
         ? CUTOUT_REGEN_DISCRETE_DEBOUNCE_MS
-        : getBackgroundExactDebounceMs(enabledCount)
+        : debounceMsRef.current
 
       clearDeferredCutout('scheduled-directly')
 
-      logScheduleCutout({
+      const scheduleAttemptId = logScheduleCutout({
         ...logBase,
         requestId: latestRequestIdRef.current + 1,
         debounceMs,
         skipped: null,
+      })
+      pendingScheduleAttemptIdRef.current = scheduleAttemptId
+
+      logCenterModelScheduleOutcome(fingerprint, {
+        accepted: true,
+        deduplicated: false,
+        reason: 'debounce-scheduled',
       })
 
       if (isInitialExactScheduleTrigger(trigger)) {
@@ -959,33 +1451,62 @@ export function useCutoutRegeneration({
 
       pendingFingerprintRef.current = fingerprint
 
+      const centerContextAtSchedule = centerModelRegenerationRef?.current
+      if (centerContextAtSchedule?.fingerprint === fingerprint) {
+        logCenterModelDebounce({
+          objectId: centerContextAtSchedule.objectId,
+          fingerprint,
+          scheduled: true,
+          cancelled: false,
+          fired: false,
+        })
+      }
+
       debounceTimerRef.current = setTimeout(() => {
         debounceTimerRef.current = null
         pendingFingerprintRef.current = null
+        const currentFingerprint = generationFingerprintRef.current
+        const centerContext = centerModelRegenerationRef?.current
+        if (centerContext?.fingerprint === currentFingerprint) {
+          logCenterModelDebounce({
+            objectId: centerContext.objectId,
+            fingerprint: currentFingerprint,
+            scheduled: false,
+            cancelled: false,
+            fired: true,
+          })
+        }
         if (isEditorInteracting()) {
           deferCutoutUntilInteractionEnds(
             trigger,
-            generationFingerprintRef.current,
+            currentFingerprint,
           )
+          logCenterModelScheduleOutcome(currentFingerprint, {
+            accepted: false,
+            deduplicated: false,
+            reason: 'editor-interacting-at-debounce-fire',
+          })
           return
         }
         startExactGenerationNow(
           trigger,
-          generationFingerprintRef.current,
+          currentFingerprint,
           `${caller}:debounce`,
         )
       }, debounceMs)
     },
     [
-      accurateBackgroundModel,
+      applyCachedExactGeneration,
       cancelPendingDebounce,
       clearDeferredCutout,
-      cutoutObjects,
       deferCutoutUntilInteractionEnds,
       enterInteractiveMode,
+      centerModelRegenerationRef,
       isInitializingUploadRef,
+      logCenterModelScheduleOutcome,
       markActiveJobStale,
       startExactGenerationNow,
+      traceCenterModelScheduleIfNeeded,
     ],
   )
 
@@ -1000,12 +1521,31 @@ export function useCutoutRegeneration({
     if (isInitializingUploadRef) {
       isInitializingUploadRef.current = false
     }
-    prevFingerprintRef.current = generationFingerprintRef.current
-    scheduleBackgroundExactGeneration(
-      'upload-init-complete',
-      'completeUploadInitialization',
-    )
-  }, [isInitializingUploadRef, scheduleBackgroundExactGeneration])
+    pendingFirstUploadScheduleRef.current = createUploadInitScheduleState()
+    markUploadInitReady(pendingFirstUploadScheduleRef.current)
+  }, [isInitializingUploadRef])
+
+  const queueFirstUploadExactSchedule = useCallback(() => {
+    const uploadScheduleState = pendingFirstUploadScheduleRef.current
+    if (!shouldQueueFirstUploadSchedule(uploadScheduleState)) {
+      return
+    }
+    markFirstUploadScheduleQueued(uploadScheduleState)
+    queueMicrotask(() => {
+      if (!consumeFirstUploadSchedule(uploadScheduleState)) {
+        return
+      }
+      const fingerprint = generationFingerprintRef.current
+      if (!fingerprint) {
+        return
+      }
+      prevFingerprintRef.current = fingerprint
+      scheduleBackgroundExactGeneration(
+        'upload-init-complete',
+        'fingerprint-effect:upload-first',
+      )
+    })
+  }, [scheduleBackgroundExactGeneration])
 
   useEffect(() => {
     if (isInitializingUploadRef?.current || !generationFingerprint) {
@@ -1014,12 +1554,36 @@ export function useCutoutRegeneration({
     if (!uploadInitCompletedRef.current) {
       return
     }
-    if (generationFingerprint === prevFingerprintRef.current) {
+
+    if (pendingFirstUploadScheduleRef.current.pendingFirstUpload) {
+      prevFingerprintRef.current = generationFingerprint
+      queueFirstUploadExactSchedule()
+      return
+    }
+
+    const fingerprintChanged =
+      generationFingerprint !== prevFingerprintRef.current
+    const pendingCenter = pendingCenterOperationRef?.current
+
+    if (pendingCenter && !pendingCenter.stateCommitted) {
+      if (fingerprintChanged) {
+        commitPendingCenterOperation(generationFingerprint)
+      } else {
+        failPendingCenterOperation(
+          'fingerprint-unchanged',
+          'generation-fingerprint-matches-previous',
+        )
+        return
+      }
+    }
+
+    if (!fingerprintChanged) {
       return
     }
 
     prevFingerprintRef.current = generationFingerprint
     const sync = historyCutoutSyncRef?.current
+
     const historyJustApplied =
       sync &&
       sync.revision > consumedHistoryRevisionRef.current &&
@@ -1068,14 +1632,29 @@ export function useCutoutRegeneration({
       }
     }
 
+    const isCenterModelRequest =
+      centerModelRegenerationRef?.current?.fingerprint === generationFingerprint
+    if (
+      trigger === 'fingerprint-change' &&
+      shouldSuppressUploadSettlingFingerprintChange(trigger) &&
+      !isCenterModelRequest
+    ) {
+      return
+    }
+
     scheduleBackgroundExactGeneration(trigger, 'fingerprint-effect')
   }, [
     booleanCutoutRenderGeometry,
     cutoutObjects,
+    commitPendingCenterOperation,
+    failPendingCenterOperation,
     generationFingerprint,
     historyCutoutSyncRef,
     isInitializingUploadRef,
+    centerModelRegenerationRef,
     markActiveJobStale,
+    pendingCenterOperationRef,
+    queueFirstUploadExactSchedule,
     scheduleBackgroundExactGeneration,
   ])
 

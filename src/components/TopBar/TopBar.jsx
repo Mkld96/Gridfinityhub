@@ -88,8 +88,16 @@ export default function TopBar({
           onClick={onOpenProject}
           disabled={projectBusy}
           aria-busy={projectLoading || undefined}
+          title="Open project"
         >
-          {projectLoading && projectLoadLabel ? projectLoadLabel : 'Open project'}
+          {projectLoading && projectLoadLabel ? (
+            projectLoadLabel
+          ) : (
+            <>
+              <span className="top-bar__label-long">Open project</span>
+              <span className="top-bar__label-short">Open</span>
+            </>
+          )}
         </button>
         <button
           type="button"
@@ -97,8 +105,19 @@ export default function TopBar({
           onClick={onSaveProject}
           disabled={projectBusy}
           aria-busy={projectSaving || undefined}
+          title="Save project"
         >
-          {projectSaving ? 'Saving project…' : 'Save project'}
+          {projectSaving ? (
+            <>
+              <span className="top-bar__label-long">Saving project…</span>
+              <span className="top-bar__label-short">Saving…</span>
+            </>
+          ) : (
+            <>
+              <span className="top-bar__label-long">Save project</span>
+              <span className="top-bar__label-short">Save</span>
+            </>
+          )}
         </button>
         <ExportStlButton
           disabled={exportDisabled || projectBusy}

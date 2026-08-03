@@ -14,12 +14,15 @@
   --color-accent: #3b82f6;
   --color-accent-muted: rgba(59, 130, 246, 0.15);
 
-  --topbar-height: 48px;
-  --sidebar-width-left: 280px;
-  --sidebar-width-right: 260px;
+  --topbar-height: clamp(40px, 4.5vh, 48px);
+  --sidebar-width-left: clamp(220px, 22vw, 300px);
+  --sidebar-width-right: clamp(180px, 16vw, 240px);
+  --app-gap: clamp(0.35rem, 0.8vw, 0.9rem);
+  --app-font-size: clamp(12px, 0.72rem + 0.12vw, 13px);
+  --sidebar-content-padding: clamp(8px, 1.2vw, 12px);
 
   font-family: var(--font-sans);
-  font-size: 13px;
+  font-size: var(--app-font-size);
   line-height: 1.45;
   color: var(--color-text);
   background: var(--color-bg-app);
@@ -35,14 +38,21 @@
   box-sizing: border-box;
 }
 
+html {
+  overflow: hidden;
+}
+
 body {
   margin: 0;
-  min-height: 100svh;
+  min-height: 100vh;
+  min-height: 100dvh;
   overflow: hidden;
 }
 
 #root {
-  min-height: 100svh;
+  min-height: 100vh;
+  min-height: 100dvh;
+  overflow: hidden;
 }
 
 h1,

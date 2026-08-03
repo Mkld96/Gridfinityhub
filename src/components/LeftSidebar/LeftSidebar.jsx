@@ -8,6 +8,8 @@ import '../sidebar-shared.css'
 const showGridfinityDevTools = isGridfinityDevToolsEnabled()
 
 export default function LeftSidebar({
+  onCloseSidebar,
+  showCloseButton = false,
   onStlLoaded,
   hasModel,
   onRotate90X,
@@ -69,9 +71,19 @@ export default function LeftSidebar({
   devUndersideFlushDiagnostics,
 }) {
   return (
-    <aside className="sidebar sidebar--left" aria-label="Tools">
+    <aside id="left-sidebar" className="sidebar sidebar--left" aria-label="Tools">
       <div className="sidebar__header">
         <h2 className="sidebar__title">Tools</h2>
+        {showCloseButton ? (
+          <button
+            type="button"
+            className="sidebar__close"
+            onClick={onCloseSidebar}
+            aria-label="Close tools panel"
+          >
+            Close
+          </button>
+        ) : null}
       </div>
       <div className="sidebar__content">
         <section className="sidebar__section">

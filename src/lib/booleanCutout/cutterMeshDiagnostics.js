@@ -34,6 +34,50 @@ export function analyzeTriangleMeshEdges(triVerts) {
   }
 }
 
+/**
+ * Boundary edges with face incidence (expected: incidentFaceCount === 1).
+ */
+export function collectBoundaryEdgeIncidence(triVerts) {
+  const edgeInfo = new Map()
+
+  for (let t = 0; t < triVerts.length; t += 3) {
+    const faceIndex = t / 3
+    const a = triVerts[t]
+    const b = triVerts[t + 1]
+    const c = triVerts[t + 2]
+    registerFaceEdge(edgeInfo, a, b, faceIndex)
+    registerFaceEdge(edgeInfo, b, c, faceIndex)
+    registerFaceEdge(edgeInfo, c, a, faceIndex)
+  }
+
+  const boundary = []
+  for (const [key, info] of edgeInfo.entries()) {
+    if (info.faceIndices.length === 1) {
+      const [lo, hi] = key.split(':').map(Number)
+      boundary.push({
+        vertexA: lo,
+        vertexB: hi,
+        incidentFaceCount: info.faceIndices.length,
+        adjacentFaceIndices: info.faceIndices.slice(),
+      })
+    }
+  }
+
+  return boundary
+}
+
+function registerFaceEdge(edgeInfo, i, j, faceIndex) {
+  const lo = i < j ? i : j
+  const hi = i < j ? j : i
+  const key = `${lo}:${hi}`
+  const existing = edgeInfo.get(key)
+  if (existing) {
+    existing.faceIndices.push(faceIndex)
+  } else {
+    edgeInfo.set(key, { faceIndices: [faceIndex] })
+  }
+}
+
 function addEdge(edgeUse, i, j) {
   const lo = i < j ? i : j
   const hi = i < j ? j : i

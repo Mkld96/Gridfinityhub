@@ -65,7 +65,9 @@ export default function UploadStlButton({ onStlLoaded, loadedModelCount = 0 }) {
         </p>
       ) : null}
       {fileName ? (
-        <p className="upload-stl__filename">{fileName}</p>
+        <p className="upload-stl__filename" title={fileName}>
+          {fileName}
+        </p>
       ) : null}
     </div>
   )

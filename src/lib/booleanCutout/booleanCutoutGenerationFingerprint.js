@@ -58,6 +58,34 @@ export function buildBooleanCutoutGenerationFingerprint({
   })
 }
 
+/**
+ * Same fingerprint normalization as useCutoutRegeneration (dev fields gated by devToolsEnabled).
+ */
+export function buildCutoutGenerationFingerprintContext({
+  cutoutObjects,
+  gridfinitySettings,
+  devToolsEnabled = false,
+  devUndersideStyle,
+  devExteriorFootprintProfile,
+  devUndersideHeightScale,
+  devUndersideVerticalDistribution,
+  devSlopeInsetPerSide,
+}) {
+  return buildBooleanCutoutGenerationFingerprint({
+    cutoutObjects,
+    gridfinitySettings,
+    devUndersideStyle: devToolsEnabled ? devUndersideStyle ?? null : null,
+    devExteriorFootprintProfile: devToolsEnabled
+      ? devExteriorFootprintProfile ?? null
+      : null,
+    devUndersideHeightScale: devToolsEnabled ? devUndersideHeightScale ?? null : null,
+    devUndersideVerticalDistribution: devToolsEnabled
+      ? devUndersideVerticalDistribution ?? null
+      : null,
+    devSlopeInsetPerSide: devToolsEnabled ? devSlopeInsetPerSide ?? null : null,
+  })
+}
+
 /** @deprecated Use cutoutObjects-based fingerprint. */
 export function buildLegacySingleModelFingerprint({
   modelId,
