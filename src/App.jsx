@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import TopBar from './components/TopBar/TopBar.jsx'
 import LeftSidebar from './components/LeftSidebar/LeftSidebar.jsx'
 import RightSidebar from './components/RightSidebar/RightSidebar.jsx'
@@ -66,6 +67,11 @@ import {
   markUploadLayoutSettled,
   markUploadSettingsMerged,
 } from './lib/booleanCutout/uploadBooleanReadiness.js'
+import {
+  resetUploadCutoutLifecycleDiagnostics,
+  syncUploadCutoutLifecycle,
+} from './lib/booleanCutout/uploadCutoutLifecycleDiagnostics.js'
+import { resetBooleanSubtractionDiagnostics } from './lib/booleanCutout/booleanSubtractionDiagnostics.js'
 import { recordAppRender } from './lib/performance/editorRenderPerf.js'
 import {
   computeObjectBinPlacement,
@@ -247,15 +253,17 @@ function App() {
 
   const finalizeFirstObjectPlacement = useCallback((object, nextSettings) => {
     const rotation = getObjectRotation(object)
+    const resolvedRecessMm =
+      nextSettings.previewObjectRecessMm ?? object.recessMm ?? 0
     const spec = computePreviewBinSpec(
       object.dimensionsNumeric,
       object.gridfinityRecommendation,
       {
         gridX: nextSettings.gridX,
         gridY: nextSettings.gridY,
-        previewClearanceMm: object.clearanceMm,
+        previewClearanceMm: nextSettings.previewClearanceMm,
         previewWallHeightMm: nextSettings.previewWallHeightMm,
-        previewObjectRecessMm: object.recessMm,
+        previewObjectRecessMm: resolvedRecessMm,
         geometry: object.geometry,
         orientationQuaternion: rotation,
       },
@@ -263,7 +271,7 @@ function App() {
     const binPreview = {
       baseHeightMm: spec.baseHeightMm,
       wallHeightMm: spec.wallHeightMm,
-      objectRecessMm: object.recessMm,
+      objectRecessMm: resolvedRecessMm,
       widthMm: spec.widthMm,
       depthMm: spec.depthMm,
     }
@@ -273,16 +281,28 @@ function App() {
       quaternion: rotation,
       basePosition,
       binPreview,
-      previewClearanceMm: object.clearanceMm,
+      previewClearanceMm: nextSettings.previewClearanceMm,
     })
 
     return {
       ...object,
-      recessMm: nextSettings.previewObjectRecessMm,
-      clearanceMm: nextSettings.previewClearanceMm,
+      recessMm: resolvedRecessMm,
+      clearanceMm: nextSettings.previewClearanceMm ?? object.clearanceMm ?? 0,
       position: { x: clampedOffset.x, y: 0, z: clampedOffset.z },
     }
   }, [])
+
+  const buildUploadReadinessExtras = useCallback(
+    (overrides = {}) => ({
+      cutoutObjectsPresent: cutoutObjects.length > 0,
+      sourceGeometryReady: Boolean(cutoutObjects[0]?.geometry),
+      sharedBinPlacementReady: Boolean(sharedBinPlacement),
+      uploadInitCompleted: false,
+      fingerprintExists: false,
+      ...overrides,
+    }),
+    [cutoutObjects, sharedBinPlacement],
+  )
 
   const handleStlLoaded = useCallback(
     (loadResult) => {
@@ -290,7 +310,18 @@ function App() {
       const nextSettings = gridfinitySettingsFromModel(cutoutObjectToModelView(object))
       object = finalizeFirstObjectPlacement(object, nextSettings)
 
-      beginUploadBooleanReadiness(uploadBooleanReadinessRef.current)
+      resetUploadCutoutLifecycleDiagnostics()
+      resetBooleanSubtractionDiagnostics()
+      beginUploadBooleanReadiness(
+        uploadBooleanReadinessRef.current,
+        {
+          cutoutObjectsPresent: true,
+          sourceGeometryReady: Boolean(object.geometry),
+          sharedBinPlacementReady: false,
+          uploadInitCompleted: false,
+          fingerprintExists: false,
+        },
+      )
       isInitializingUploadRef.current = true
       historyActionsRef.current.clearHistory()
 
@@ -489,9 +520,12 @@ function App() {
     })
 
     if (isInitializingUploadRef.current) {
-      markUploadSettingsMerged(uploadBooleanReadinessRef.current)
+      markUploadSettingsMerged(
+        uploadBooleanReadinessRef.current,
+        buildUploadReadinessExtras(),
+      )
     }
-  }, [objectsSuggestionKey, selectedObjectId, autoGridSizeEnabled])
+  }, [objectsSuggestionKey, selectedObjectId, autoGridSizeEnabled, buildUploadReadinessExtras])
 
   const {
     geometryMode,
@@ -539,19 +573,60 @@ function App() {
   })
 
   useEffect(() => {
-    if (!isInitializingUploadRef.current || !cutoutObjects.length || !sharedBinPlacement) {
+    if (!isInitializingUploadRef.current) {
+      syncUploadCutoutLifecycle({ stopReason: 'upload-readiness-not-initializing' })
+      return
+    }
+    if (!cutoutObjects.length) {
+      syncUploadCutoutLifecycle({ stopReason: 'upload-readiness-no-objects' })
+      return
+    }
+    if (!sharedBinPlacement) {
+      syncUploadCutoutLifecycle({ stopReason: 'upload-readiness-no-shared-bin-placement' })
       return
     }
     if (!uploadBooleanReadinessRef.current.settingsMerged) {
+      syncUploadCutoutLifecycle({ stopReason: 'upload-readiness-settings-not-merged' })
       return
     }
 
     const session = uploadBooleanReadinessRef.current.session
     const frameId = requestAnimationFrame(() => {
       if (uploadBooleanReadinessRef.current.session !== session) {
+        syncUploadCutoutLifecycle({
+          stopReason: 'upload-readiness-session-changed-before-layout',
+        })
         return
       }
-      markUploadLayoutSettled(uploadBooleanReadinessRef.current)
+
+      if (cutoutObjectsRef.current.length === 1) {
+        flushSync(() => {
+          setCutoutObjects((current) => {
+            if (current.length !== 1) {
+              return current
+            }
+            const finalized = finalizeFirstObjectPlacement(
+              current[0],
+              gridfinitySettingsRef.current,
+            )
+            const previous = current[0]
+            if (
+              previous.recessMm === finalized.recessMm &&
+              previous.clearanceMm === finalized.clearanceMm &&
+              (previous.position?.x ?? 0) === (finalized.position?.x ?? 0) &&
+              (previous.position?.z ?? 0) === (finalized.position?.z ?? 0)
+            ) {
+              return current
+            }
+            return [finalized]
+          })
+        })
+      }
+
+      markUploadLayoutSettled(
+        uploadBooleanReadinessRef.current,
+        buildUploadReadinessExtras(),
+      )
       completeUploadInitialization()
     })
 
@@ -565,6 +640,8 @@ function App() {
     gridfinitySettings.previewWallHeightMm,
     gridfinitySettings.previewObjectRecessMm,
     completeUploadInitialization,
+    buildUploadReadinessExtras,
+    finalizeFirstObjectPlacement,
   ])
 
   const {

@@ -7,6 +7,7 @@ import {
 } from '../lib/gridfinity/blankBody/meshMeshSummary.js'
 import { assertManifoldValid } from '../lib/gridfinity/blankBody/manifoldBox.js'
 import { buildBlankBodyCacheKey } from '../lib/booleanCutout/blankBodyCacheKey.js'
+import { inspectBooleanSubtraction } from '../lib/booleanCutout/booleanSubtractionInspection.js'
 
 const PERF_VERBOSE =
   import.meta.env.DEV === true &&
@@ -343,6 +344,12 @@ function runBooleanCutout(
     resultManifold = blockManifold.subtract(cutterManifold)
     timings.subtractMs = nowMs() - subtractT0
 
+    const subtractionInspection = inspectBooleanSubtraction(
+      blockManifold,
+      cutterManifold,
+      resultManifold,
+    )
+
     if (resultManifold.isEmpty()) {
       throw new Error(
         'Boolean result is empty — the cutter may remove the entire blank.',
@@ -376,6 +383,7 @@ function runBooleanCutout(
         nonIntersectingCutters,
         renderedResultMeshes: 1,
       },
+      subtractionInspection,
       timings,
     }
   } finally {
@@ -422,7 +430,7 @@ self.onmessage = async (event) => {
       return
     }
 
-    const { mesh, blankDiagnostics, timings } = result
+    const { mesh, blankDiagnostics, subtractionInspection, timings } = result
     const workerTimings = {
       wasmInitMs,
       ...timings,
@@ -435,6 +443,7 @@ self.onmessage = async (event) => {
         ok: true,
         mesh,
         blankDiagnostics,
+        subtractionInspection,
         workerTimings,
       },
       [mesh.vertProperties.buffer, mesh.triVerts.buffer],

@@ -225,6 +225,7 @@ export function generateBooleanCutout({
             authoritativeGeometry,
             renderGeometry,
             blankDiagnostics: event.data.blankDiagnostics ?? null,
+            subtractionInspection: event.data.subtractionInspection ?? null,
           })
         } catch (error) {
           reject(error)

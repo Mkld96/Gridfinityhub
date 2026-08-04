@@ -1,4 +1,5 @@
 import { GRIDFINITY_BLANK_GENERATOR } from '../gridfinity/blankBody/buildGridfinityBlankBody.js'
+import { resolveBlankDevOptions } from '../gridfinity/blankBody/resolveBlankDevOptions.js'
 
 function serializeQuaternionForFingerprint(quaternion) {
   return {
@@ -71,18 +72,23 @@ export function buildCutoutGenerationFingerprintContext({
   devUndersideVerticalDistribution,
   devSlopeInsetPerSide,
 }) {
+  const blankDevOptions = resolveBlankDevOptions({
+    devToolsEnabled,
+    devUndersideStyle,
+    devExteriorFootprintProfile,
+    devUndersideHeightScale,
+    devUndersideVerticalDistribution,
+    devSlopeInsetPerSide,
+  })
+
   return buildBooleanCutoutGenerationFingerprint({
     cutoutObjects,
     gridfinitySettings,
-    devUndersideStyle: devToolsEnabled ? devUndersideStyle ?? null : null,
-    devExteriorFootprintProfile: devToolsEnabled
-      ? devExteriorFootprintProfile ?? null
-      : null,
-    devUndersideHeightScale: devToolsEnabled ? devUndersideHeightScale ?? null : null,
-    devUndersideVerticalDistribution: devToolsEnabled
-      ? devUndersideVerticalDistribution ?? null
-      : null,
-    devSlopeInsetPerSide: devToolsEnabled ? devSlopeInsetPerSide ?? null : null,
+    devUndersideStyle: blankDevOptions.undersideStyle,
+    devExteriorFootprintProfile: blankDevOptions.exteriorFootprintProfile,
+    devUndersideHeightScale: blankDevOptions.undersideHeightScale,
+    devUndersideVerticalDistribution: blankDevOptions.undersideVerticalDistribution,
+    devSlopeInsetPerSide: blankDevOptions.slopeInsetPerSide,
   })
 }
 

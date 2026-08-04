@@ -302,6 +302,10 @@ export function clearInitialExactScheduleAcceptance() {
   }
 }
 
+export function getUploadPerfSessionId() {
+  return uploadSession.id
+}
+
 export function tryClaimUploadInitSchedule() {
   if (!isPerfEnabled()) {
     return true

@@ -207,6 +207,34 @@ describe('useCutoutRegeneration declaration order', () => {
     )
   })
 
+  it('does not pin prev fingerprint before the first upload schedule is accepted', () => {
+    const source = readFileSync(hookSourcePath, 'utf8')
+    assert.ok(
+      source.includes("'fingerprint-effect:retry-missing-result'"),
+      'expected retry schedule when fingerprint is unchanged but no cutout exists',
+    )
+    assert.ok(
+      !source.includes('prevFingerprintRef.current = fingerprint\n      scheduleBackgroundExactGeneration(\n        \'upload-init-complete\''),
+      'expected upload-first schedule not to pin prev fingerprint before acceptance',
+    )
+  })
+
+  it('recovers stale active request fingerprints without live request ids', () => {
+    const source = readFileSync(hookSourcePath, 'utf8')
+    assert.ok(
+      source.includes('recoverStaleActiveRequestState'),
+      'expected stale active request recovery helper',
+    )
+    assert.ok(
+      source.includes('logStaleActiveRequestRecovered'),
+      'expected stale active request recovery diagnostic',
+    )
+    assert.ok(
+      source.includes('markInitialExactScheduleAccepted(fingerprint)'),
+      'expected initial schedule acceptance when worker starts',
+    )
+  })
+
   it('dedupes same-fingerprint exact jobs before starting workers', () => {
     const source = readFileSync(hookSourcePath, 'utf8')
     assert.ok(

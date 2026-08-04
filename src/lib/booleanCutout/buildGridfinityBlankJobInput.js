@@ -1,5 +1,6 @@
 import { computePreviewBinSpec } from '../gridfinity/previewBinDimensions.js'
 import { buildGridfinityBlankBodyParams } from '../gridfinity/blankBody/buildGridfinityBlankBody.js'
+import { buildBlankDevJobOverrides } from '../gridfinity/blankBody/resolveBlankDevOptions.js'
 import { buildBlankBodyCacheKey } from './blankBodyCacheKey.js'
 
 /**
@@ -7,6 +8,7 @@ import { buildBlankBodyCacheKey } from './blankBodyCacheKey.js'
  */
 export function buildGridfinityBlankJobInput({
   gridfinitySettings,
+  devToolsEnabled = false,
   devUndersideStyle,
   devExteriorFootprintProfile,
   devUndersideHeightScale,
@@ -28,13 +30,17 @@ export function buildGridfinityBlankJobInput({
     },
   )
 
-  const block = buildGridfinityBlankBodyParams(spec, {
-    undersideStyle: devUndersideStyle,
-    exteriorFootprintProfile: devExteriorFootprintProfile,
-    undersideHeightScale: devUndersideHeightScale,
-    undersideVerticalDistribution: devUndersideVerticalDistribution,
-    slopeInsetPerSide: devSlopeInsetPerSide,
-  })
+  const block = buildGridfinityBlankBodyParams(
+    spec,
+    buildBlankDevJobOverrides({
+      devToolsEnabled,
+      devUndersideStyle,
+      devExteriorFootprintProfile,
+      devUndersideHeightScale,
+      devUndersideVerticalDistribution,
+      devSlopeInsetPerSide,
+    }),
+  )
 
   return {
     block,

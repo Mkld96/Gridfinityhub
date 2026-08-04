@@ -35,6 +35,7 @@ export function useGridfinityBlank({
 
     return buildGridfinityBlankJobInput({
       gridfinitySettings,
+      devToolsEnabled,
       devUndersideStyle: devToolsEnabled ? devUndersideStyle : null,
       devExteriorFootprintProfile: devToolsEnabled
         ? devExteriorFootprintProfile
