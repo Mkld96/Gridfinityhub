@@ -241,6 +241,7 @@ function Scene3D({
                     modelId={object.id}
                     geometry={object.geometry}
                     meshRevision={object.meshRevision ?? 0}
+                    viewRevision={object.viewRevision ?? 0}
                     assetId={object.assetId ?? null}
                     modelName={object.name}
                     autoOrientation={object.autoOrientation}

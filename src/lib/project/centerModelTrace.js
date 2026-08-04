@@ -10,7 +10,7 @@ export function createCenterOperationId() {
   return `center-${centerOperationSequence}-${Date.now()}`
 }
 
-function logCenterTraceOnce(centerOperationId, event, label, payload) {
+function logCenterTraceOnce(centerOperationId, event) {
   if (!import.meta.env?.DEV || !centerOperationId) {
     return false
   }
@@ -19,7 +19,6 @@ function logCenterTraceOnce(centerOperationId, event, label, payload) {
     return false
   }
   loggedCenterTraceEvents.add(key)
-  console.info(label, payload)
   return true
 }
 
@@ -30,13 +29,7 @@ export function logCenterTraceStart({
   transformBefore,
   fingerprintBefore,
 }) {
-  logCenterTraceOnce(centerOperationId, 'start', '[center-trace-start]', {
-    centerOperationId,
-    objectId,
-    enabledObjectCount,
-    transformBefore,
-    fingerprintBefore,
-  })
+  logCenterTraceOnce(centerOperationId, 'start')
 }
 
 export function logCenterTraceStateCommitted({
@@ -48,15 +41,7 @@ export function logCenterTraceStateCommitted({
   fingerprintAfter,
   fingerprintsDiffer,
 }) {
-  logCenterTraceOnce(centerOperationId, 'state-committed', '[center-trace-state-committed]', {
-    centerOperationId,
-    objectId,
-    transformAfter,
-    authoritativeTransform,
-    fingerprintBefore,
-    fingerprintAfter,
-    fingerprintsDiffer,
-  })
+  logCenterTraceOnce(centerOperationId, 'state-committed')
 }
 
 export function logCenterTraceFailed({
@@ -65,12 +50,7 @@ export function logCenterTraceFailed({
   stage,
   reason,
 }) {
-  logCenterTraceOnce(centerOperationId, 'failed', '[center-trace-failed]', {
-    centerOperationId,
-    objectId,
-    stage,
-    reason,
-  })
+  logCenterTraceOnce(centerOperationId, 'failed')
 }
 
 export function logCenterTraceSchedule({
@@ -84,17 +64,7 @@ export function logCenterTraceSchedule({
   activeFingerprint = null,
   cachedFingerprint = null,
 }) {
-  logCenterTraceOnce(centerOperationId, 'schedule', '[center-trace-schedule]', {
-    centerOperationId,
-    fingerprint,
-    attempted,
-    accepted,
-    deduplicated,
-    suppressionReason,
-    pendingFingerprint,
-    activeFingerprint,
-    cachedFingerprint,
-  })
+  logCenterTraceOnce(centerOperationId, 'schedule')
 }
 
 export function logCenterTraceWorkerStart({
@@ -102,11 +72,7 @@ export function logCenterTraceWorkerStart({
   requestId,
   fingerprint,
 }) {
-  logCenterTraceOnce(centerOperationId, 'worker-start', '[center-trace-worker-start]', {
-    centerOperationId,
-    requestId,
-    fingerprint,
-  })
+  logCenterTraceOnce(centerOperationId, 'worker-start')
 }
 
 export function logCenterTraceWorkerResult({
@@ -117,14 +83,7 @@ export function logCenterTraceWorkerResult({
   accepted,
   rejectionReason = null,
 }) {
-  logCenterTraceOnce(centerOperationId, 'worker-result', '[center-trace-worker-result]', {
-    centerOperationId,
-    requestId,
-    resultFingerprint,
-    currentFingerprint,
-    accepted,
-    rejectionReason,
-  })
+  logCenterTraceOnce(centerOperationId, 'worker-result')
 }
 
 export function logCenterTraceRenderPolicy({
@@ -135,14 +94,7 @@ export function logCenterTraceRenderPolicy({
   currentFingerprint,
   selectedRenderSource,
 }) {
-  logCenterTraceOnce(centerOperationId, 'render-policy', '[center-trace-render-policy]', {
-    centerOperationId,
-    exactResultExists,
-    exactResultValid,
-    exactResultFingerprint,
-    currentFingerprint,
-    selectedRenderSource,
-  })
+  logCenterTraceOnce(centerOperationId, 'render-policy')
 }
 
 /** Resolve render source label matching editor bin policy (diagnostics only). */

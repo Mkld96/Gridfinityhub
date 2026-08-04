@@ -118,9 +118,17 @@ export function shouldSuppressUploadSettlingFingerprintChange(trigger, options =
   const initialPhase = options.initialPhase ?? uploadSession.initialPhase
   const uploadInitClaimed =
     options.uploadInitScheduleClaimed ?? uploadSession.uploadInitScheduleClaimed
+  const initialBooleanStarted =
+    options.initialBooleanStarted ?? uploadSession.initialBooleanStarted
+
+  if (initialPhase === 'pending') {
+    return true
+  }
+
   return (
-    initialPhase === 'pending' ||
-    (initialPhase === 'open' && uploadInitClaimed)
+    initialPhase === 'open' &&
+    uploadInitClaimed &&
+    !initialBooleanStarted
   )
 }
 
@@ -321,7 +329,10 @@ export function shouldSkipDuplicateInitialExactSchedule(fingerprint) {
   if (!isPerfEnabled() || !fingerprint) {
     return false
   }
-  return uploadSession.acceptedInitialExactFingerprint === fingerprint
+  return (
+    uploadSession.acceptedInitialExactFingerprint === fingerprint &&
+    uploadSession.initialBooleanCompleted
+  )
 }
 
 export function markInitialExactScheduleAccepted(fingerprint) {

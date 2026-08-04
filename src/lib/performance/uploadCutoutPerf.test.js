@@ -6,9 +6,12 @@ import {
   beginUploadPerfSession,
   classifyBooleanRequest,
   logUploadPerfSummary,
+  markInitialExactScheduleAccepted,
+  markInitialPhaseComplete,
   recordBooleanCacheReplay,
   recordBooleanRequestStarted,
   resetUploadPerfSessionForTests,
+  shouldSkipDuplicateInitialExactSchedule,
   shouldSuppressUploadSettlingFingerprintChange,
 } from './uploadCutoutPerf.js'
 
@@ -52,18 +55,28 @@ describe('uploadCutoutPerf', () => {
     )
   })
 
-  it('suppresses upload-settling fingerprint schedules after upload init is claimed', () => {
+  it('suppresses upload-settling fingerprint schedules only before the first initial worker starts', () => {
     assert.equal(
       shouldSuppressUploadSettlingFingerprintChange('fingerprint-change', {
         initialPhase: 'open',
         uploadInitScheduleClaimed: true,
+        initialBooleanStarted: false,
       }),
       true,
     )
     assert.equal(
       shouldSuppressUploadSettlingFingerprintChange('fingerprint-change', {
+        initialPhase: 'open',
+        uploadInitScheduleClaimed: true,
+        initialBooleanStarted: true,
+      }),
+      false,
+    )
+    assert.equal(
+      shouldSuppressUploadSettlingFingerprintChange('fingerprint-change', {
         initialPhase: 'pending',
         uploadInitScheduleClaimed: true,
+        initialBooleanStarted: true,
       }),
       true,
     )
@@ -81,6 +94,18 @@ describe('uploadCutoutPerf', () => {
       }),
       false,
     )
+  })
+
+  it('skips duplicate initial schedules only after the first exact result completes', () => {
+    __testOnlyEnablePerf()
+    beginUploadPerfSession('upload-test')
+
+    markInitialExactScheduleAccepted('fp-a')
+    assert.equal(shouldSkipDuplicateInitialExactSchedule('fp-a'), false)
+
+    markInitialPhaseComplete('fp-a')
+    assert.equal(shouldSkipDuplicateInitialExactSchedule('fp-a'), true)
+    assert.equal(shouldSkipDuplicateInitialExactSchedule('fp-b'), false)
   })
 
   it('does not count cache replays as boolean requests', () => {

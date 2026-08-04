@@ -39,6 +39,34 @@
   color: var(--color-text-muted);
 }
 
+.model-analysis-status__item--error::before {
+  background: #ff6b6b;
+}
+
+.model-analysis-status__item--error {
+  color: #ff6b6b;
+}
+
+.model-analysis-status__item--warning::before {
+  background: #fbbf24;
+}
+
+.model-analysis-status__item--warning {
+  color: var(--color-text-muted);
+}
+
+.model-analysis-status__item--info::before {
+  background: var(--color-accent, #6eb5ff);
+}
+
+.model-analysis-status__item--info {
+  color: var(--color-text-muted);
+}
+
 .model-analysis-status__item--muted {
+  color: var(--color-text-dim);
+}
+
+.model-analysis-status__item--idle {
   color: var(--color-text-dim);
 }

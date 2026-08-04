@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
   beginUploadBooleanReadiness,
+  computeUploadReadinessState,
   createUploadBooleanReadiness,
   isUploadBooleanReady,
   markUploadLayoutSettled,
@@ -30,5 +31,22 @@ describe('uploadBooleanReadiness', () => {
     beginUploadBooleanReadiness(state)
     assert.equal(isUploadBooleanReady(state), false)
     assert.equal(state.session, 1)
+  })
+
+  it('reports layout-ready only for merged settings and settled layout', () => {
+    assert.equal(
+      computeUploadReadinessState({
+        settingsMerged: true,
+        layoutSettled: true,
+      }),
+      'layout-ready',
+    )
+    assert.equal(
+      computeUploadReadinessState({
+        settingsMerged: true,
+        layoutSettled: false,
+      }),
+      'awaiting-layout',
+    )
   })
 })

@@ -8,6 +8,10 @@ export default function RightSidebar({
   hasModel,
   dimensionsNumeric,
   gridfinityRecommendation,
+  statusMessage = null,
+  statusTone = null,
+  projectDirty = false,
+  multiModelEditing = false,
 }) {
   return (
     <aside className="sidebar sidebar--right" aria-label="Information">
@@ -25,7 +29,13 @@ export default function RightSidebar({
         </section>
         <section className="sidebar__section">
           <h3 className="sidebar__section-title">Status</h3>
-          <ModelAnalysisStatus hasModel={hasModel} />
+          <ModelAnalysisStatus
+            hasModel={hasModel}
+            statusMessage={statusMessage}
+            statusTone={statusTone}
+            projectDirty={projectDirty}
+            multiModelEditing={multiModelEditing}
+          />
         </section>
       </div>
     </aside>

@@ -59,23 +59,19 @@ import {
   extractObjectTransformFields,
 } from './lib/project/transformHistory.js'
 import { logHistoryTransformLive, logHistoryTransformStart } from './lib/project/transformHistoryDiagnostics.js'
+import {
+  createRotationOperationId,
+  logRotationBooleanInput,
+  setPendingRotationOperation,
+} from './lib/booleanCutout/rotationBooleanDiagnostics.js'
 import { GeometryMode } from './lib/booleanCutout/geometryMode.js'
-import { perfMark, getUploadPerfSessionId } from './lib/performance/uploadCutoutPerf.js'
+import { perfMark } from './lib/performance/uploadCutoutPerf.js'
 import {
   beginUploadBooleanReadiness,
   createUploadBooleanReadiness,
   markUploadLayoutSettled,
   markUploadSettingsMerged,
 } from './lib/booleanCutout/uploadBooleanReadiness.js'
-import {
-  resetUploadCutoutLifecycleDiagnostics,
-  syncUploadCutoutLifecycle,
-} from './lib/booleanCutout/uploadCutoutLifecycleDiagnostics.js'
-import { resetBooleanSubtractionDiagnostics } from './lib/booleanCutout/booleanSubtractionDiagnostics.js'
-import {
-  logUploadEntryFlow,
-  resetUploadEntryFlowDiagnostics,
-} from './lib/booleanCutout/uploadEntryFlowDiagnostics.js'
 import { finalizeUploadedCutoutObject } from './lib/cutoutObjects/finalizeUploadedCutoutObject.js'
 import { recordAppRender } from './lib/performance/editorRenderPerf.js'
 import {
@@ -162,16 +158,7 @@ function App() {
   const ownedObjectResourcesRef = useRef(new Map())
   const isInitializingUploadRef = useRef(false)
   const uploadBooleanReadinessRef = useRef(createUploadBooleanReadiness())
-  const uploadEntryFlowRef = useRef({
-    entryPoint: null,
-    objectId: null,
-    assetId: null,
-    meshRevision: 0,
-    fingerprint: null,
-    scheduleAttempted: false,
-    scheduleAccepted: false,
-    requestId: null,
-  })
+  const uploadEntryPointRef = useRef(null)
   const historyCutoutSyncRef = useRef({ revision: 0, direction: null })
   const centerModelRegenerationRef = useRef(null)
   const pendingCenterOperationRef = useRef(null)
@@ -338,42 +325,7 @@ function App() {
           enabledObjectCount: 1,
         })
 
-      resetUploadCutoutLifecycleDiagnostics()
-      resetBooleanSubtractionDiagnostics()
-      resetUploadEntryFlowDiagnostics()
-
-      const uploadSessionId = getUploadPerfSessionId()
-      uploadEntryFlowRef.current = {
-        entryPoint,
-        uploadSessionId,
-        objectId: object.id,
-        assetId: object.assetId ?? null,
-        meshRevision: object.meshRevision ?? 0,
-        geometryReady: readiness.geometryReady,
-        orientationReady: readiness.orientationReady,
-        placementReady: readiness.placementReady,
-        settingsReady: readiness.settingsReady,
-        fingerprint: null,
-        scheduleAttempted: false,
-        scheduleAccepted: false,
-        requestId: null,
-      }
-
-      logUploadEntryFlow({
-        entryPoint,
-        uploadSessionId,
-        objectId: object.id,
-        assetId: object.assetId ?? null,
-        meshRevision: object.meshRevision ?? 0,
-        geometryReady: readiness.geometryReady,
-        orientationReady: readiness.orientationReady,
-        placementReady: readiness.placementReady,
-        settingsReady: readiness.settingsReady,
-        fingerprint: null,
-        scheduleAttempted: false,
-        scheduleAccepted: false,
-        requestId: null,
-      })
+      uploadEntryPointRef.current = entryPoint
 
       beginUploadBooleanReadiness(uploadBooleanReadinessRef.current, {
         cutoutObjectsPresent: true,
@@ -633,7 +585,6 @@ function App() {
     devToolsEnabled: GRIDFINITY_DEV_TOOLS_ENABLED,
     isInitializingUploadRef,
     uploadBooleanReadinessRef,
-    uploadEntryFlowRef,
     accurateBackgroundModel,
     historyCutoutSyncRef,
     centerModelRegenerationRef,
@@ -643,30 +594,23 @@ function App() {
 
   useEffect(() => {
     if (!isInitializingUploadRef.current) {
-      syncUploadCutoutLifecycle({ stopReason: 'upload-readiness-not-initializing' })
       return
     }
     if (!cutoutObjects.length) {
-      syncUploadCutoutLifecycle({ stopReason: 'upload-readiness-no-objects' })
       return
     }
     if (!sharedBinPlacement) {
-      syncUploadCutoutLifecycle({ stopReason: 'upload-readiness-no-shared-bin-placement' })
       return
     }
     if (!uploadBooleanReadinessRef.current.settingsMerged) {
-      syncUploadCutoutLifecycle({ stopReason: 'upload-readiness-settings-not-merged' })
       return
     }
 
     const session = uploadBooleanReadinessRef.current.session
-    const entryPoint = uploadEntryFlowRef.current.entryPoint
+    const entryPoint = uploadEntryPointRef.current
     const frameId = requestAnimationFrame(() => {
       const completeLayoutAndUploadInit = () => {
         if (uploadBooleanReadinessRef.current.session !== session) {
-          syncUploadCutoutLifecycle({
-            stopReason: 'upload-readiness-session-changed-before-layout',
-          })
           return
         }
 
@@ -1385,6 +1329,47 @@ function App() {
       if (!selectedObject) {
         return
       }
+
+      const operationId = createRotationOperationId()
+      const objectBinPlacement = sharedBinPlacement
+        ? computeObjectBinPlacement(sharedBinPlacement, selectedObject)
+        : null
+
+      logRotationBooleanInput({
+        phase: 'before',
+        operationId,
+        object: selectedObject,
+        binPreview: objectBinPlacement,
+        buttonAxis: axis,
+      })
+
+      const rotatedPreview = rotateCutoutObject90(selectedObject, axis)
+      const clampedPreview = clampHorizontalOffsetForObject(
+        rotatedPreview,
+        rotatedPreview.position,
+      )
+      const rotatedAfter = {
+        ...rotatedPreview,
+        position: { ...rotatedPreview.position, x: clampedPreview.x, z: clampedPreview.z },
+      }
+
+      logRotationBooleanInput({
+        phase: 'after',
+        operationId,
+        object: rotatedAfter,
+        binPreview: objectBinPlacement
+          ? computeObjectBinPlacement(sharedBinPlacement, rotatedAfter)
+          : null,
+        buttonAxis: axis,
+      })
+
+      setPendingRotationOperation({
+        operationId,
+        objectId: selectedObject.id,
+        buttonAxis: axis,
+        fingerprintBefore: null,
+      })
+
       historyActionsRef.current.recordSnapshot()
       setRegenDebounceKind('discrete')
       setCutoutObjects((current) =>
@@ -1401,7 +1386,7 @@ function App() {
         }),
       )
     },
-    [clampHorizontalOffsetForObject, selectedObject, setRegenDebounceKind],
+    [clampHorizontalOffsetForObject, selectedObject, setRegenDebounceKind, sharedBinPlacement],
   )
 
   const handleCenterModel = useCallback(() => {
@@ -1738,15 +1723,11 @@ function App() {
         canRedo={projectHistory.canRedo}
         onUndo={projectHistory.undo}
         onRedo={projectHistory.redo}
-        projectDirty={projectDirty}
         projectSaving={projectSaving}
         projectLoading={projectLoading}
         projectLoadLabel={projectLoadLabel}
         projectName={projectName}
         onCommitProjectName={commitProjectName}
-        statusMessage={statusMessage}
-        statusTone={statusTone}
-        multiModelEditing={enabledObjectCount >= 2}
         onSaveProject={handleSaveProject}
         onOpenProject={handleOpenProjectClick}
         projectFileInputRef={projectFileInputRef}
@@ -1871,6 +1852,10 @@ function App() {
           hasModel={hasModel}
           dimensionsNumeric={combinedDimensionsNumeric}
           gridfinityRecommendation={combinedRecommendation}
+          statusMessage={statusMessage}
+          statusTone={statusTone}
+          projectDirty={projectDirty}
+          multiModelEditing={enabledObjectCount >= 2}
         />
       </div>
     </div>

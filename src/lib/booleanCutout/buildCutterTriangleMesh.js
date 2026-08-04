@@ -71,7 +71,7 @@ export function buildCuttersForCutoutObjects(cutoutObjects, binPreviewBase) {
         binPreview,
         {
           modelId: object.id,
-          viewRevision: object.meshRevision ?? object.viewRevision ?? 0,
+          viewRevision: object.viewRevision ?? 0,
           scale: object.scale,
           objectName: object.name,
         },

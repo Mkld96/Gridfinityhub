@@ -1,17 +1,28 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { forwardRef, useCallback, useEffect, useRef, useState } from 'react'
 import { commitProjectNameValue } from '../../lib/project/projectName.js'
 import './ProjectNameField.css'
 
-export default function ProjectNameField({
-  projectName,
-  onCommitProjectName,
-  disabled = false,
-}) {
+const ProjectNameField = forwardRef(function ProjectNameField(
+  { projectName, onCommitProjectName, disabled = false },
+  ref,
+) {
   const [draftName, setDraftName] = useState(projectName)
   const [isEditing, setIsEditing] = useState(false)
   const inputRef = useRef(null)
   const committedRef = useRef(projectName)
   const prevDisabledRef = useRef(disabled)
+
+  const setRefs = useCallback(
+    (node) => {
+      inputRef.current = node
+      if (typeof ref === 'function') {
+        ref(node)
+      } else if (ref) {
+        ref.current = node
+      }
+    },
+    [ref],
+  )
 
   useEffect(() => {
     committedRef.current = projectName
@@ -65,7 +76,7 @@ export default function ProjectNameField({
 
   return (
     <input
-      ref={inputRef}
+      ref={setRefs}
       type="text"
       className={
         isEditing
@@ -85,4 +96,6 @@ export default function ProjectNameField({
       maxLength={120}
     />
   )
-}
+})
+
+export default ProjectNameField

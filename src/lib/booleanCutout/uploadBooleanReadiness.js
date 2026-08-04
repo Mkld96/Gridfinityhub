@@ -2,7 +2,21 @@
  * Gates the first post-upload exact boolean until sibling React effects and one
  * layout frame have applied finalized gridfinity settings and placement.
  */
-import { logUploadReadinessTransition } from './uploadCutoutLifecycleDiagnostics.js'
+
+export function computeUploadReadinessState(readiness) {
+  const settingsMerged = Boolean(readiness?.settingsMerged)
+  const layoutSettled = Boolean(readiness?.layoutSettled)
+  if (!settingsMerged && !layoutSettled) {
+    return 'awaiting-settings'
+  }
+  if (settingsMerged && !layoutSettled) {
+    return 'awaiting-layout'
+  }
+  if (settingsMerged && layoutSettled) {
+    return 'layout-ready'
+  }
+  return 'awaiting-settings'
+}
 
 export function createUploadBooleanReadiness() {
   return {
@@ -16,30 +30,15 @@ export function beginUploadBooleanReadiness(state, extras = {}) {
   state.session += 1
   state.settingsMerged = false
   state.layoutSettled = false
-  logUploadReadinessTransition({
-    readiness: state,
-    extras,
-    trigger: 'upload-started',
-  })
   return state.session
 }
 
-export function markUploadSettingsMerged(state, extras = {}) {
+export function markUploadSettingsMerged(state, _extras = {}) {
   state.settingsMerged = true
-  logUploadReadinessTransition({
-    readiness: state,
-    extras,
-    trigger: 'settings-merged',
-  })
 }
 
-export function markUploadLayoutSettled(state, extras = {}) {
+export function markUploadLayoutSettled(state, _extras = {}) {
   state.layoutSettled = true
-  logUploadReadinessTransition({
-    readiness: state,
-    extras,
-    trigger: 'layout-settled',
-  })
 }
 
 export function isUploadBooleanReady(state) {

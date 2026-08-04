@@ -226,8 +226,8 @@ describe('useCutoutRegeneration declaration order', () => {
       'expected stale active request recovery helper',
     )
     assert.ok(
-      source.includes('logStaleActiveRequestRecovered'),
-      'expected stale active request recovery diagnostic',
+      source.includes('shouldRecoverStaleActiveFingerprint'),
+      'expected stale active request recovery policy',
     )
     assert.ok(
       source.includes('markInitialExactScheduleAccepted(fingerprint)'),

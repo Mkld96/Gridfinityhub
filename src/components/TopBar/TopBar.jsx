@@ -1,6 +1,6 @@
+import { useLayoutEffect, useRef } from 'react'
 import ExportStlButton from './ExportStlButton.jsx'
 import ProjectNameField from './ProjectNameField.jsx'
-import { resolveTopBarStatus } from './resolveTopBarStatus.js'
 import './TopBar.css'
 
 function GridfinityMark() {
@@ -30,82 +30,71 @@ export default function TopBar({
   canRedo,
   onUndo,
   onRedo,
-  projectDirty,
   projectSaving,
   projectLoading,
   projectLoadLabel,
   projectName,
   onCommitProjectName,
-  statusMessage,
-  statusTone,
-  multiModelEditing = false,
   onSaveProject,
   onOpenProject,
   projectFileInputRef,
   onProjectFileInputChange,
 }) {
   const projectBusy = projectSaving || projectLoading
-  const resolvedStatus = resolveTopBarStatus({
-    statusMessage,
-    statusTone,
-    projectDirty,
-    multiModelEditing,
-  })
+  const topBarRef = useRef(null)
+  const projectNameRef = useRef(null)
+  const loggedLayoutRef = useRef(false)
+
+  useLayoutEffect(() => {
+    if (!import.meta.env.DEV || loggedLayoutRef.current) {
+      return
+    }
+
+    const topBar = topBarRef.current
+    const projectNameInput = projectNameRef.current
+    const leftGroup = topBar?.querySelector('.top-bar__brand')
+    const rightGroup = topBar?.querySelector('.top-bar__right')
+
+    if (!topBar || !projectNameInput || !leftGroup || !rightGroup) {
+      return
+    }
+
+    loggedLayoutRef.current = true
+    const topBarRect = topBar.getBoundingClientRect()
+    const projectNameRect = projectNameInput.getBoundingClientRect()
+
+    console.info('[topbar-layout]', {
+      projectNameParentClass: projectNameInput.parentElement?.className ?? null,
+      leftGroupContainsProjectName: leftGroup.contains(projectNameInput),
+      rightGroupContainsProjectName: rightGroup.contains(projectNameInput),
+      projectNameRect: {
+        left: projectNameRect.left,
+        right: projectNameRect.right,
+        width: projectNameRect.width,
+      },
+      topBarRect: {
+        left: topBarRect.left,
+        right: topBarRect.right,
+        width: topBarRect.width,
+      },
+      projectNameInLeftHalf:
+        projectNameRect.left < topBarRect.left + topBarRect.width / 2,
+    })
+  }, [])
 
   return (
-    <header className="top-bar">
+    <header className="top-bar" ref={topBarRef}>
       <div className="top-bar__brand">
         <GridfinityMark />
         <span className="top-bar__name">GridfinityHub</span>
+        <ProjectNameField
+          ref={projectNameRef}
+          projectName={projectName}
+          onCommitProjectName={onCommitProjectName}
+          disabled={projectBusy}
+        />
       </div>
       <div className="top-bar__right">
-        <div className="top-bar__meta">
-          <ProjectNameField
-            projectName={projectName}
-            onCommitProjectName={onCommitProjectName}
-            disabled={projectBusy}
-          />
-          {resolvedStatus ? (
-            resolvedStatus.kind === 'multi-model' ? (
-              <span
-                className={`top-bar__status top-bar__status--${resolvedStatus.tone} top-bar__status--stacked`}
-                aria-live={resolvedStatus.ariaLive}
-                role={resolvedStatus.role}
-              >
-                <span className="top-bar__status-lines">
-                  <span className="top-bar__status-primary">{resolvedStatus.primary}</span>
-                  <span className="top-bar__status-secondary">{resolvedStatus.secondary}</span>
-                </span>
-                <span
-                  className="top-bar__status-info"
-                  title={resolvedStatus.tooltip}
-                  aria-label={resolvedStatus.tooltip}
-                  role="img"
-                >
-                  <svg
-                    width="12"
-                    height="12"
-                    viewBox="0 0 12 12"
-                    aria-hidden="true"
-                    focusable="false"
-                  >
-                    <circle cx="6" cy="6" r="5.25" fill="none" stroke="currentColor" strokeWidth="1" />
-                    <rect x="5.25" y="5" width="1.5" height="4" rx="0.5" fill="currentColor" />
-                    <circle cx="6" cy="3.25" r="0.85" fill="currentColor" />
-                  </svg>
-                </span>
-              </span>
-            ) : (
-              <span
-                className={`top-bar__status top-bar__status--${resolvedStatus.tone}`}
-                aria-live={resolvedStatus.ariaLive}
-                role={resolvedStatus.role}
-              >
-                {resolvedStatus.message}
-              </span>
-            )
-          ) : null}
-        </div>
         <div className="top-bar__actions">
           <button
             type="button"
