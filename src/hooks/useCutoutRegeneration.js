@@ -162,6 +162,10 @@ import {
 import { buildGuideCutterTransformMatch } from '../lib/booleanCutout/guideCutterTransformMatch.js'
 import { computeObjectBinPlacement, computeSharedBinPlacement } from '../lib/cutoutObjects/combinedObjectBounds.js'
 import { getUploadPerfSessionId } from '../lib/performance/uploadCutoutPerf.js'
+import {
+  logPopupInitialCutoutCheck,
+  logUploadEntryFlow,
+} from '../lib/booleanCutout/uploadEntryFlowDiagnostics.js'
 import { useGridfinityBlank } from './useGridfinityBlank.js'
 
 function buildJobParams({
@@ -200,6 +204,7 @@ export function useCutoutRegeneration({
   devToolsEnabled,
   isInitializingUploadRef,
   uploadBooleanReadinessRef = null,
+  uploadEntryFlowRef = null,
   accurateBackgroundModel = true,
   historyCutoutSyncRef = null,
   centerModelRegenerationRef = null,
@@ -257,6 +262,21 @@ export function useCutoutRegeneration({
     initialFingerprint: null,
     initialPayload: null,
   })
+
+  const syncUploadEntryFlowSnapshot = useCallback(
+    (patch = {}) => {
+      if (!uploadEntryFlowRef?.current) {
+        return
+      }
+      const next = {
+        ...uploadEntryFlowRef.current,
+        ...patch,
+      }
+      uploadEntryFlowRef.current = next
+      logUploadEntryFlow(next)
+    },
+    [uploadEntryFlowRef],
+  )
 
   const makeSuppressionContext = useCallback(
     (overrides = {}) => {
@@ -1189,6 +1209,21 @@ export function useCutoutRegeneration({
 
       if (
         trigger === 'upload-init-complete' &&
+        uploadEntryFlowRef?.current?.entryPoint === 'popup-new-model'
+      ) {
+        logPopupInitialCutoutCheck({
+          uploadSessionId: getUploadPerfSessionId(),
+          requestId,
+          boundsOverlap: overlapSummary.boundsOverlap,
+          intersectionVolume: overlapSummary.intersectionVolume,
+          removedVolume: overlapSummary.removedVolume,
+          blankBounds: overlapSummary.blankBounds,
+          cutterBounds: overlapSummary.cutterBounds,
+        })
+      }
+
+      if (
+        trigger === 'upload-init-complete' &&
         overlapSummary &&
         !overlapSummary.boundsOverlap
       ) {
@@ -1218,6 +1253,9 @@ export function useCutoutRegeneration({
           centerModelRegenerationRef?.current?.fingerprint === fingerprint,
         workerStarted: true,
       })
+      if (trigger === 'upload-init-complete') {
+        syncUploadEntryFlowSnapshot({ requestId, fingerprint })
+      }
       if (isInitialExactScheduleTrigger(trigger)) {
         markInitialExactScheduleAccepted(fingerprint)
       }
@@ -1279,6 +1317,17 @@ export function useCutoutRegeneration({
               ? !transformMatch.positionMatches
               : false,
           })
+          if (uploadEntryFlowRef?.current?.entryPoint === 'popup-new-model') {
+            logPopupInitialCutoutCheck({
+              uploadSessionId: getUploadPerfSessionId(),
+              requestId,
+              boundsOverlap: inspection.boundsOverlap,
+              intersectionVolume: inspection.intersectionVolume,
+              removedVolume: inspection.removedVolume,
+              blankBounds: inspection.blankBounds,
+              cutterBounds: inspection.cutterBounds,
+            })
+          }
         }
 
         if (inspection && !inspection.subtractionChangedVolume) {
@@ -1859,6 +1908,13 @@ export function useCutoutRegeneration({
         scheduleSkippedReason: null,
         stopReason: null,
       })
+      if (isInitialExactScheduleTrigger(trigger)) {
+        syncUploadEntryFlowSnapshot({
+          fingerprint,
+          scheduleAttempted: true,
+          scheduleAccepted: true,
+        })
+      }
 
       logCenterModelScheduleOutcome(fingerprint, {
         accepted: true,

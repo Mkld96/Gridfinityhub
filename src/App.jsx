@@ -60,7 +60,7 @@ import {
 } from './lib/project/transformHistory.js'
 import { logHistoryTransformLive, logHistoryTransformStart } from './lib/project/transformHistoryDiagnostics.js'
 import { GeometryMode } from './lib/booleanCutout/geometryMode.js'
-import { perfMark } from './lib/performance/uploadCutoutPerf.js'
+import { perfMark, getUploadPerfSessionId } from './lib/performance/uploadCutoutPerf.js'
 import {
   beginUploadBooleanReadiness,
   createUploadBooleanReadiness,
@@ -72,6 +72,11 @@ import {
   syncUploadCutoutLifecycle,
 } from './lib/booleanCutout/uploadCutoutLifecycleDiagnostics.js'
 import { resetBooleanSubtractionDiagnostics } from './lib/booleanCutout/booleanSubtractionDiagnostics.js'
+import {
+  logUploadEntryFlow,
+  resetUploadEntryFlowDiagnostics,
+} from './lib/booleanCutout/uploadEntryFlowDiagnostics.js'
+import { finalizeUploadedCutoutObject } from './lib/cutoutObjects/finalizeUploadedCutoutObject.js'
 import { recordAppRender } from './lib/performance/editorRenderPerf.js'
 import {
   computeObjectBinPlacement,
@@ -157,6 +162,16 @@ function App() {
   const ownedObjectResourcesRef = useRef(new Map())
   const isInitializingUploadRef = useRef(false)
   const uploadBooleanReadinessRef = useRef(createUploadBooleanReadiness())
+  const uploadEntryFlowRef = useRef({
+    entryPoint: null,
+    objectId: null,
+    assetId: null,
+    meshRevision: 0,
+    fingerprint: null,
+    scheduleAttempted: false,
+    scheduleAccepted: false,
+    requestId: null,
+  })
   const historyCutoutSyncRef = useRef({ revision: 0, direction: null })
   const centerModelRegenerationRef = useRef(null)
   const pendingCenterOperationRef = useRef(null)
@@ -306,22 +321,75 @@ function App() {
 
   const handleStlLoaded = useCallback(
     (loadResult) => {
-      let object = createCutoutObjectFromLoad(loadResult)
-      const nextSettings = gridfinitySettingsFromModel(cutoutObjectToModelView(object))
-      object = finalizeFirstObjectPlacement(object, nextSettings)
+      const entryPoint =
+        cutoutObjectsRef.current.length > 0
+          ? 'replace-existing'
+          : 'popup-new-model'
+
+      const { object, gridfinitySettings: finalizedSettings, readiness } =
+        finalizeUploadedCutoutObject({
+          loadResult,
+          finalizePlacement: finalizeFirstObjectPlacement,
+          autoGridSizeEnabled: true,
+          previousGridfinitySettings:
+            entryPoint === 'replace-existing'
+              ? gridfinitySettingsRef.current
+              : null,
+          enabledObjectCount: 1,
+        })
 
       resetUploadCutoutLifecycleDiagnostics()
       resetBooleanSubtractionDiagnostics()
-      beginUploadBooleanReadiness(
-        uploadBooleanReadinessRef.current,
-        {
-          cutoutObjectsPresent: true,
-          sourceGeometryReady: Boolean(object.geometry),
-          sharedBinPlacementReady: false,
-          uploadInitCompleted: false,
-          fingerprintExists: false,
-        },
-      )
+      resetUploadEntryFlowDiagnostics()
+
+      const uploadSessionId = getUploadPerfSessionId()
+      uploadEntryFlowRef.current = {
+        entryPoint,
+        uploadSessionId,
+        objectId: object.id,
+        assetId: object.assetId ?? null,
+        meshRevision: object.meshRevision ?? 0,
+        geometryReady: readiness.geometryReady,
+        orientationReady: readiness.orientationReady,
+        placementReady: readiness.placementReady,
+        settingsReady: readiness.settingsReady,
+        fingerprint: null,
+        scheduleAttempted: false,
+        scheduleAccepted: false,
+        requestId: null,
+      }
+
+      logUploadEntryFlow({
+        entryPoint,
+        uploadSessionId,
+        objectId: object.id,
+        assetId: object.assetId ?? null,
+        meshRevision: object.meshRevision ?? 0,
+        geometryReady: readiness.geometryReady,
+        orientationReady: readiness.orientationReady,
+        placementReady: readiness.placementReady,
+        settingsReady: readiness.settingsReady,
+        fingerprint: null,
+        scheduleAttempted: false,
+        scheduleAccepted: false,
+        requestId: null,
+      })
+
+      beginUploadBooleanReadiness(uploadBooleanReadinessRef.current, {
+        cutoutObjectsPresent: true,
+        sourceGeometryReady: readiness.geometryReady,
+        sharedBinPlacementReady: readiness.placementReady,
+        uploadInitCompleted: false,
+        fingerprintExists: false,
+      })
+      markUploadSettingsMerged(uploadBooleanReadinessRef.current, {
+        cutoutObjectsPresent: true,
+        sourceGeometryReady: readiness.geometryReady,
+        sharedBinPlacementReady: readiness.placementReady,
+        uploadInitCompleted: false,
+        fingerprintExists: false,
+      })
+
       isInitializingUploadRef.current = true
       historyActionsRef.current.clearHistory()
 
@@ -329,7 +397,7 @@ function App() {
       setSelectedObjectId(object.id)
       setSelectedObjectIds([object.id])
       setAutoGridSizeEnabled(true)
-      setGridfinitySettings(nextSettings)
+      setGridfinitySettings(finalizedSettings)
       setCameraFitRevision((key) => key + 1)
 
       perfMark('upload.model.visible')
@@ -565,6 +633,7 @@ function App() {
     devToolsEnabled: GRIDFINITY_DEV_TOOLS_ENABLED,
     isInitializingUploadRef,
     uploadBooleanReadinessRef,
+    uploadEntryFlowRef,
     accurateBackgroundModel,
     historyCutoutSyncRef,
     centerModelRegenerationRef,
@@ -591,43 +660,53 @@ function App() {
     }
 
     const session = uploadBooleanReadinessRef.current.session
+    const entryPoint = uploadEntryFlowRef.current.entryPoint
     const frameId = requestAnimationFrame(() => {
-      if (uploadBooleanReadinessRef.current.session !== session) {
-        syncUploadCutoutLifecycle({
-          stopReason: 'upload-readiness-session-changed-before-layout',
-        })
+      const completeLayoutAndUploadInit = () => {
+        if (uploadBooleanReadinessRef.current.session !== session) {
+          syncUploadCutoutLifecycle({
+            stopReason: 'upload-readiness-session-changed-before-layout',
+          })
+          return
+        }
+
+        if (cutoutObjectsRef.current.length === 1) {
+          flushSync(() => {
+            setCutoutObjects((current) => {
+              if (current.length !== 1) {
+                return current
+              }
+              const finalized = finalizeFirstObjectPlacement(
+                current[0],
+                gridfinitySettingsRef.current,
+              )
+              const previous = current[0]
+              if (
+                previous.recessMm === finalized.recessMm &&
+                previous.clearanceMm === finalized.clearanceMm &&
+                (previous.position?.x ?? 0) === (finalized.position?.x ?? 0) &&
+                (previous.position?.z ?? 0) === (finalized.position?.z ?? 0)
+              ) {
+                return current
+              }
+              return [finalized]
+            })
+          })
+        }
+
+        markUploadLayoutSettled(
+          uploadBooleanReadinessRef.current,
+          buildUploadReadinessExtras(),
+        )
+        completeUploadInitialization()
+      }
+
+      if (entryPoint === 'popup-new-model') {
+        requestAnimationFrame(completeLayoutAndUploadInit)
         return
       }
 
-      if (cutoutObjectsRef.current.length === 1) {
-        flushSync(() => {
-          setCutoutObjects((current) => {
-            if (current.length !== 1) {
-              return current
-            }
-            const finalized = finalizeFirstObjectPlacement(
-              current[0],
-              gridfinitySettingsRef.current,
-            )
-            const previous = current[0]
-            if (
-              previous.recessMm === finalized.recessMm &&
-              previous.clearanceMm === finalized.clearanceMm &&
-              (previous.position?.x ?? 0) === (finalized.position?.x ?? 0) &&
-              (previous.position?.z ?? 0) === (finalized.position?.z ?? 0)
-            ) {
-              return current
-            }
-            return [finalized]
-          })
-        })
-      }
-
-      markUploadLayoutSettled(
-        uploadBooleanReadinessRef.current,
-        buildUploadReadinessExtras(),
-      )
-      completeUploadInitialization()
+      completeLayoutAndUploadInit()
     })
 
     return () => cancelAnimationFrame(frameId)
