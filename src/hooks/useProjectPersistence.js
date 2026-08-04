@@ -9,6 +9,7 @@ import {
   logProjectSaveStart,
 } from '../lib/project/projectDiagnostics.js'
 import { buildProjectDownloadFilename } from '../lib/project/projectFileName.js'
+import { DEFAULT_PROJECT_NAME } from '../lib/project/projectName.js'
 import { PROJECT_LOAD_PHASE } from '../lib/project/projectFormat.js'
 import {
   logPreparedProjectLoadComplete,
@@ -19,7 +20,8 @@ import {
   serializeProjectToJson,
   computeProjectBlankFingerprint,
 } from '../lib/project/serializeProject.js'
-import { removeSourceGeometryForAsset } from '../lib/project/sourceGeometryCache.js'
+import { finalizeRestoredGridfinitySettings } from '../lib/project/finalizeRestoredGridfinitySettings.js'
+import { beginUploadBooleanReadiness } from '../lib/booleanCutout/uploadBooleanReadiness.js'
 
 function getProjectLoadLabel(phase, detail) {
   switch (phase) {
@@ -80,6 +82,8 @@ export function useProjectPersistence({
   moveSelectionTogether,
   accurateBackgroundModel,
   isInitializingUploadRef,
+  uploadBooleanReadinessRef = null,
+  projectNameRef,
   setCutoutObjects,
   setGridfinitySettings,
   setSelectedObjectId,
@@ -91,20 +95,25 @@ export function useProjectPersistence({
   setCameraFitRevision,
   releaseOwnedObjectResources,
   onProjectRestored,
+  showSuccess,
+  showError,
+  clearStatus,
 }) {
   const [projectSaving, setProjectSaving] = useState(false)
   const [projectLoading, setProjectLoading] = useState(false)
   const [projectProgress, setProjectProgress] = useState(null)
-  const [projectFeedback, setProjectFeedback] = useState(null)
-  const [projectFeedbackTone, setProjectFeedbackTone] = useState('info')
+  const [projectName, setProjectName] = useState(DEFAULT_PROJECT_NAME)
   const savedFingerprintRef = useRef(
     buildProjectDirtyFingerprint({
       cutoutObjects: [],
       gridfinitySettings: DEFAULT_GRIDFINITY_SETTINGS,
       autoGridSizeEnabled: true,
+      projectName: DEFAULT_PROJECT_NAME,
     }),
   )
   const projectFileInputRef = useRef(null)
+
+  projectNameRef.current = projectName
 
   const currentFingerprint = useMemo(
     () =>
@@ -112,8 +121,9 @@ export function useProjectPersistence({
         cutoutObjects,
         gridfinitySettings,
         autoGridSizeEnabled,
+        projectName,
       }),
-    [cutoutObjects, gridfinitySettings, autoGridSizeEnabled],
+    [cutoutObjects, gridfinitySettings, autoGridSizeEnabled, projectName],
   )
 
   const projectDirty = isProjectDirty(
@@ -139,8 +149,11 @@ export function useProjectPersistence({
 
   const markProjectSaved = useCallback(() => {
     savedFingerprintRef.current = currentFingerprint
-    setProjectFeedback(null)
   }, [currentFingerprint])
+
+  const commitProjectName = useCallback((nextName) => {
+    setProjectName((current) => (nextName === current ? current : nextName))
+  }, [])
 
   const handleSaveProject = useCallback(async () => {
     if (projectSaving || projectLoading) {
@@ -148,13 +161,12 @@ export function useProjectPersistence({
     }
 
     if (!cutoutObjects.length) {
-      setProjectFeedback('Add at least one object before saving a project.')
-      setProjectFeedbackTone('error')
+      showError('Add at least one object before saving a project.')
       return
     }
 
     setProjectSaving(true)
-    setProjectFeedback(null)
+    clearStatus()
     const startedAt = performance.now()
 
     try {
@@ -167,6 +179,7 @@ export function useProjectPersistence({
         snapAlignmentEnabled,
         moveSelectionTogether,
         accurateBackgroundModel,
+        projectName,
       })
 
       logProjectSaveStart({
@@ -178,12 +191,11 @@ export function useProjectPersistence({
       })
 
       const json = serializeProjectToJson(document)
-      const filename = buildProjectDownloadFilename()
+      const filename = buildProjectDownloadFilename(projectName)
       downloadProjectJson(json, filename)
 
       markProjectSaved()
-      setProjectFeedback(`Saved ${filename}`)
-      setProjectFeedbackTone('success')
+      showSuccess('Project saved')
 
       logProjectSaveComplete({
         objectCount: cutoutObjects.length,
@@ -191,35 +203,45 @@ export function useProjectPersistence({
         fileBytes: new TextEncoder().encode(json).length,
       })
     } catch (error) {
-      setProjectFeedback(
+      showError(
         error instanceof Error ? error.message : 'Could not save project.',
       )
-      setProjectFeedbackTone('error')
     } finally {
       setProjectSaving(false)
     }
   }, [
     accurateBackgroundModel,
     autoGridSizeEnabled,
+    clearStatus,
     cutoutObjects,
     gridfinitySettings,
     markProjectSaved,
     moveSelectionTogether,
     projectLoading,
+    projectName,
     projectSaving,
     selectedObjectId,
     selectedObjectIds,
+    showError,
+    showSuccess,
     snapAlignmentEnabled,
   ])
 
   const commitProjectRestore = useCallback(
     (restored) => {
       isInitializingUploadRef.current = true
+      uploadBooleanReadinessRef?.current &&
+        beginUploadBooleanReadiness(uploadBooleanReadinessRef.current)
 
       releaseOwnedObjectResources()
 
       setCutoutObjects(restored.cutoutObjects)
-      setGridfinitySettings(restored.gridfinitySettings)
+      const gridfinitySettings = finalizeRestoredGridfinitySettings(
+        restored.gridfinitySettings,
+        restored.cutoutObjects,
+        restored.selectedObjectId,
+      )
+      setGridfinitySettings(gridfinitySettings)
       setAutoGridSizeEnabled(restored.autoGridSizeEnabled)
       setSnapAlignmentEnabled(restored.snapAlignmentEnabled)
       setMoveSelectionTogether(restored.moveSelectionTogether)
@@ -227,16 +249,19 @@ export function useProjectPersistence({
       setSelectedObjectId(restored.selectedObjectId)
       setSelectedObjectIds(restored.selectedObjectIds)
       setCameraFitRevision((value) => value + 1)
+      setProjectName(restored.projectName ?? DEFAULT_PROJECT_NAME)
 
       savedFingerprintRef.current = buildProjectDirtyFingerprint({
         cutoutObjects: restored.cutoutObjects,
-        gridfinitySettings: restored.gridfinitySettings,
+        gridfinitySettings,
         autoGridSizeEnabled: restored.autoGridSizeEnabled,
+        projectName: restored.projectName ?? DEFAULT_PROJECT_NAME,
       })
       onProjectRestored?.()
     },
     [
       isInitializingUploadRef,
+      uploadBooleanReadinessRef,
       onProjectRestored,
       releaseOwnedObjectResources,
       setAccurateBackgroundModel,
@@ -270,7 +295,7 @@ export function useProjectPersistence({
       }
 
       setProjectLoading(true)
-      setProjectFeedback(null)
+      clearStatus()
       const startedAt = performance.now()
 
       const rollbackSnapshot = {
@@ -282,6 +307,7 @@ export function useProjectPersistence({
         snapAlignmentEnabled,
         moveSelectionTogether,
         accurateBackgroundModel,
+        projectName,
         savedFingerprint: savedFingerprintRef.current,
       }
 
@@ -306,23 +332,22 @@ export function useProjectPersistence({
           setAccurateBackgroundModel(rollbackSnapshot.accurateBackgroundModel)
           setSelectedObjectId(rollbackSnapshot.selectedObjectId)
           setSelectedObjectIds(rollbackSnapshot.selectedObjectIds)
+          setProjectName(rollbackSnapshot.projectName)
           savedFingerprintRef.current = rollbackSnapshot.savedFingerprint
           throw commitError
         }
 
         setProjectProgress({ phase: PROJECT_LOAD_PHASE.COMPLETE })
-        setProjectFeedback('Project loaded')
-        setProjectFeedbackTone('success')
+        showSuccess('Project opened')
         logPreparedProjectLoadComplete({
           objectCount: restored.cutoutObjects.length,
           startedAt,
         })
       } catch (error) {
         setProjectProgress({ phase: PROJECT_LOAD_PHASE.FAILED })
-        setProjectFeedback(
+        showError(
           error instanceof Error ? error.message : 'Could not open project.',
         )
-        setProjectFeedbackTone('error')
       } finally {
         setProjectLoading(false)
         setProjectProgress(null)
@@ -331,6 +356,7 @@ export function useProjectPersistence({
     [
       accurateBackgroundModel,
       autoGridSizeEnabled,
+      clearStatus,
       commitProjectRestore,
       currentFingerprint,
       cutoutObjects,
@@ -338,6 +364,7 @@ export function useProjectPersistence({
       isInitializingUploadRef,
       moveSelectionTogether,
       projectLoading,
+      projectName,
       projectSaving,
       releaseOwnedObjectResources,
       selectedObjectId,
@@ -350,6 +377,8 @@ export function useProjectPersistence({
       setSelectedObjectId,
       setSelectedObjectIds,
       setSnapAlignmentEnabled,
+      showError,
+      showSuccess,
       snapAlignmentEnabled,
     ],
   )
@@ -379,8 +408,8 @@ export function useProjectPersistence({
     projectSaving,
     projectLoading,
     projectLoadLabel,
-    projectFeedback,
-    projectFeedbackTone,
+    projectName,
+    commitProjectName,
     handleSaveProject,
     handleOpenProjectClick,
     handleProjectFileInputChange,

@@ -22,6 +22,7 @@ export function exportBooleanCutoutStl({
   gridX,
   gridY,
   multiObject = false,
+  projectName = null,
 }) {
   const validation = validateBooleanCutoutForExport(authoritativeGeometry)
   if (!validation.ok) {
@@ -63,6 +64,7 @@ export function exportBooleanCutoutStl({
     const buffer = normalizeStlBinaryOutput(rawBuffer)
     const filename = buildExportFilename(sourceFileName, gridX, gridY, {
       multiObject,
+      projectName,
     })
 
     downloadBinaryStl(buffer, filename)
@@ -86,6 +88,7 @@ export function buildBooleanCutoutStlArrayBuffer({
   gridX = 1,
   gridY = 1,
   multiObject = false,
+  projectName = null,
 }) {
   const validation = validateBooleanCutoutForExport(authoritativeGeometry)
   if (!validation.ok) {
@@ -120,6 +123,7 @@ export function buildBooleanCutoutStlArrayBuffer({
     const buffer = normalizeStlBinaryOutput(rawBuffer)
     const filename = buildExportFilename(sourceFileName, gridX, gridY, {
       multiObject,
+      projectName,
     })
 
     return {

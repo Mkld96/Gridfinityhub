@@ -41,6 +41,7 @@ export function buildProjectDirtyFingerprint({
   cutoutObjects,
   gridfinitySettings,
   autoGridSizeEnabled,
+  projectName = null,
 }) {
   const blankSettings = {}
   for (const key of PROJECT_PERSISTED_GRIDFINITY_KEYS) {
@@ -54,6 +55,7 @@ export function buildProjectDirtyFingerprint({
   return JSON.stringify({
     blankSettings,
     autoGridSizeEnabled: autoGridSizeEnabled !== false,
+    projectName: projectName ?? null,
     objects,
   })
 }

@@ -1,3 +1,4 @@
+import { normalizeProjectName } from './projectName.js'
 import {
   PROJECT_FORMAT_ID,
   PROJECT_FORMAT_VERSION,
@@ -110,6 +111,7 @@ export function serializeProjectDocument({
   snapAlignmentEnabled,
   moveSelectionTogether,
   accurateBackgroundModel,
+  projectName,
 }) {
   const encodedGeometryByAssetId = new Map()
   const objects = (cutoutObjects ?? []).map((object) =>
@@ -122,6 +124,7 @@ export function serializeProjectDocument({
     format: PROJECT_FORMAT_ID,
     version: PROJECT_FORMAT_VERSION,
     savedAt: new Date().toISOString(),
+    projectName: normalizeProjectName(projectName),
     blankSettings,
     objects,
     uiState: {

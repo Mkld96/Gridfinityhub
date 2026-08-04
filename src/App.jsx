@@ -38,6 +38,8 @@ import { useCutoutRegeneration } from './hooks/useCutoutRegeneration.js'
 import { useProjectPersistence } from './hooks/useProjectPersistence.js'
 import { useProjectHistory } from './hooks/useProjectHistory.js'
 import { useResponsiveShell } from './hooks/useResponsiveShell.js'
+import { useTemporaryStatus } from './hooks/useTemporaryStatus.js'
+import { DEFAULT_PROJECT_NAME } from './lib/project/projectName.js'
 import { planCenterModelCommit } from './lib/project/centerModelCommit.js'
 import { logCenterModelCommit } from './lib/project/centerModelDiagnostics.js'
 import {
@@ -58,6 +60,12 @@ import {
 import { logHistoryTransformLive, logHistoryTransformStart } from './lib/project/transformHistoryDiagnostics.js'
 import { GeometryMode } from './lib/booleanCutout/geometryMode.js'
 import { perfMark } from './lib/performance/uploadCutoutPerf.js'
+import {
+  beginUploadBooleanReadiness,
+  createUploadBooleanReadiness,
+  markUploadLayoutSettled,
+  markUploadSettingsMerged,
+} from './lib/booleanCutout/uploadBooleanReadiness.js'
 import { recordAppRender } from './lib/performance/editorRenderPerf.js'
 import {
   computeObjectBinPlacement,
@@ -142,9 +150,11 @@ function App() {
   )
   const ownedObjectResourcesRef = useRef(new Map())
   const isInitializingUploadRef = useRef(false)
+  const uploadBooleanReadinessRef = useRef(createUploadBooleanReadiness())
   const historyCutoutSyncRef = useRef({ revision: 0, direction: null })
   const centerModelRegenerationRef = useRef(null)
   const pendingCenterOperationRef = useRef(null)
+  const projectNameRef = useRef(DEFAULT_PROJECT_NAME)
   const historyActionsRef = useRef({
     recordSnapshot: () => {},
     clearHistory: () => {},
@@ -280,6 +290,7 @@ function App() {
       const nextSettings = gridfinitySettingsFromModel(cutoutObjectToModelView(object))
       object = finalizeFirstObjectPlacement(object, nextSettings)
 
+      beginUploadBooleanReadiness(uploadBooleanReadinessRef.current)
       isInitializingUploadRef.current = true
       historyActionsRef.current.clearHistory()
 
@@ -476,6 +487,10 @@ function App() {
       }
       return next
     })
+
+    if (isInitializingUploadRef.current) {
+      markUploadSettingsMerged(uploadBooleanReadinessRef.current)
+    }
   }, [objectsSuggestionKey, selectedObjectId, autoGridSizeEnabled])
 
   const {
@@ -500,6 +515,8 @@ function App() {
     exportSummary,
     exportStlDisabled,
     exportStlLabel,
+    exportFeedback,
+    exportFeedbackTone,
     handleExportStl,
     setRegenDebounceKind,
     completeUploadInitialization,
@@ -513,26 +530,58 @@ function App() {
     devSlopeInsetPerSide,
     devToolsEnabled: GRIDFINITY_DEV_TOOLS_ENABLED,
     isInitializingUploadRef,
+    uploadBooleanReadinessRef,
     accurateBackgroundModel,
     historyCutoutSyncRef,
     centerModelRegenerationRef,
     pendingCenterOperationRef,
+    projectNameRef,
   })
 
-  useLayoutEffect(() => {
+  useEffect(() => {
     if (!isInitializingUploadRef.current || !cutoutObjects.length || !sharedBinPlacement) {
       return
     }
-    completeUploadInitialization()
-  }, [cutoutObjects.length, sharedBinPlacement, completeUploadInitialization])
+    if (!uploadBooleanReadinessRef.current.settingsMerged) {
+      return
+    }
+
+    const session = uploadBooleanReadinessRef.current.session
+    const frameId = requestAnimationFrame(() => {
+      if (uploadBooleanReadinessRef.current.session !== session) {
+        return
+      }
+      markUploadLayoutSettled(uploadBooleanReadinessRef.current)
+      completeUploadInitialization()
+    })
+
+    return () => cancelAnimationFrame(frameId)
+  }, [
+    cutoutObjects.length,
+    sharedBinPlacement,
+    objectsSuggestionKey,
+    gridfinitySettings.gridX,
+    gridfinitySettings.gridY,
+    gridfinitySettings.previewWallHeightMm,
+    gridfinitySettings.previewObjectRecessMm,
+    completeUploadInitialization,
+  ])
+
+  const {
+    statusMessage,
+    statusTone,
+    showSuccess,
+    showError,
+    clearStatus,
+  } = useTemporaryStatus()
 
   const {
     projectDirty,
     projectSaving,
     projectLoading,
     projectLoadLabel,
-    projectFeedback,
-    projectFeedbackTone,
+    projectName,
+    commitProjectName,
     handleSaveProject,
     handleOpenProjectClick,
     handleProjectFileInputChange,
@@ -547,6 +596,8 @@ function App() {
     moveSelectionTogether,
     accurateBackgroundModel,
     isInitializingUploadRef,
+    uploadBooleanReadinessRef,
+    projectNameRef,
     setCutoutObjects,
     setGridfinitySettings,
     setSelectedObjectId,
@@ -558,7 +609,23 @@ function App() {
     setCameraFitRevision,
     releaseOwnedObjectResources,
     onProjectRestored: () => historyActionsRef.current.clearHistory(),
+    showSuccess,
+    showError,
+    clearStatus,
   })
+
+  useEffect(() => {
+    if (!exportFeedback) {
+      return
+    }
+    if (exportFeedbackTone === 'success') {
+      showSuccess('Export complete')
+      return
+    }
+    if (exportFeedbackTone === 'error') {
+      showError(exportFeedback)
+    }
+  }, [exportFeedback, exportFeedbackTone, showError, showSuccess])
 
   const projectHistory = useProjectHistory({
     cutoutObjects,
@@ -1519,8 +1586,11 @@ function App() {
         projectSaving={projectSaving}
         projectLoading={projectLoading}
         projectLoadLabel={projectLoadLabel}
-        projectFeedback={projectFeedback}
-        projectFeedbackTone={projectFeedbackTone}
+        projectName={projectName}
+        onCommitProjectName={commitProjectName}
+        statusMessage={statusMessage}
+        statusTone={statusTone}
+        multiModelEditing={enabledObjectCount >= 2}
         onSaveProject={handleSaveProject}
         onOpenProject={handleOpenProjectClick}
         projectFileInputRef={projectFileInputRef}

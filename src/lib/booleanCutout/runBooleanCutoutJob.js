@@ -8,7 +8,7 @@ import {
   computeCombinedDimensionsNumeric,
   recommendGridfinitySizeFromObjects,
 } from '../cutoutObjects/combinedObjectBounds.js'
-import { getEnabledCutoutObjects } from '../cutoutObjects/cutoutObjectState.js'
+import { getEnabledCutoutObjects, getObjectRotation } from '../cutoutObjects/cutoutObjectState.js'
 import {
   cancelActiveBooleanCutout,
   generateBooleanCutout,
@@ -55,6 +55,9 @@ export function buildBooleanCutoutJobInput({
     preliminaryPreview,
   )
 
+  const primaryObject = enabledObjects[0]
+  const orientationQuaternion = getObjectRotation(primaryObject)
+
   const specT0 = performance.now()
   const spec = computePreviewBinSpec(
     combinedDimensions,
@@ -65,8 +68,8 @@ export function buildBooleanCutoutJobInput({
       previewClearanceMm: gridfinitySettings.previewClearanceMm,
       previewWallHeightMm: gridfinitySettings.previewWallHeightMm,
       previewObjectRecessMm: gridfinitySettings.previewObjectRecessMm,
-      geometry: enabledObjects[0].geometry,
-      orientationQuaternion: null,
+      geometry: primaryObject.geometry,
+      orientationQuaternion,
     },
   )
   const specMs = performance.now() - specT0

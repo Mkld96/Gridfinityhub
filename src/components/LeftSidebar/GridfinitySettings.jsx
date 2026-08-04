@@ -5,30 +5,11 @@ import {
   commitGridCellDraft,
 } from '../../lib/gridfinity/gridCellCount.js'
 import { formatMm } from '../../lib/gridfinity/formatMillimeters.js'
+import { bindSliderInteractionHandlers } from '../../lib/ui/sliderInteraction.js'
+import { clampNumericValue } from '../../lib/ui/numericField.js'
+import SliderNumberField from '../shared/SliderNumberField.jsx'
 import CutoutObjectsPanel from './CutoutObjectsPanel.jsx'
-import { setSliderAdjusting } from '../../lib/workspace/editorInteraction.js'
 import './GridfinitySettings.css'
-
-function bindSliderInteractionHandlers({ onStart, onEnd }) {
-  return {
-    onPointerDown: () => {
-      setSliderAdjusting(true)
-      onStart?.()
-    },
-    onPointerUp: () => {
-      setSliderAdjusting(false)
-      onEnd?.()
-    },
-    onPointerLeave: () => {
-      setSliderAdjusting(false)
-      onEnd?.()
-    },
-    onBlur: () => {
-      setSliderAdjusting(false)
-      onEnd?.()
-    },
-  }
-}
 
 function clampMm(value, min = 1) {
   const parsed = Number.parseFloat(String(value))
@@ -174,23 +155,29 @@ export default function GridfinitySettings({
   const recessMin = settings.previewObjectRecessMinMm ?? 0
   const recessMax = settings.previewObjectRecessMaxMm ?? 0
 
-  function clampRecess(value) {
-    return Math.min(
-      recessMax,
-      Math.max(recessMin, Number.parseFloat(String(value)) || recessMin),
-    )
-  }
-
   const clearanceMin = settings.previewClearanceMinMm ?? 0
   const clearanceMax = settings.previewClearanceMaxMm ?? 12
 
+  function clampWallHeight(value) {
+    return clampNumericValue(Number.parseFloat(String(value)) || wallMin, wallMin, wallMax, 0.5)
+  }
+
+  function clampRecess(value) {
+    const recessLimit = Math.max(recessMin, recessMax)
+    return clampNumericValue(
+      Number.parseFloat(String(value)) || recessMin,
+      recessMin,
+      recessLimit,
+      0.5,
+    )
+  }
+
   function clampClearance(value) {
-    return Math.min(
+    return clampNumericValue(
+      Number.parseFloat(String(value)) || clearanceMin,
+      clearanceMin,
       clearanceMax,
-      Math.max(
-        clearanceMin,
-        Number.parseFloat(String(value)) || clearanceMin,
-      ),
+      0.1,
     )
   }
 
@@ -262,109 +249,82 @@ export default function GridfinitySettings({
         ) : null}
       </div>
 
-      <div className="gridfinity-settings__control">
-        <div className="gridfinity-settings__control-header">
-          <span className="gridfinity-settings__label">Bin height</span>
-          <span className="gridfinity-settings__value">
-            {formatMm(settings.previewWallHeightMm)} mm
-          </span>
-        </div>
-        <input
-          className="gridfinity-settings__slider"
-          type="range"
-          min={wallMin}
-          max={wallMax}
-          step={0.5}
-          disabled={disabled}
-          value={settings.previewWallHeightMm}
-          {...sliderInteractionHandlers}
-          onChange={(event) =>
-            update(
-              'previewWallHeightMm',
-              Math.min(
-                wallMax,
-                Math.max(
-                  wallMin,
-                  Number.parseFloat(event.target.value) || wallMin,
-                ),
-              ),
-              { debounceKind: 'slider' },
-            )
-          }
-        />
-        <button
-          type="button"
-          className="gridfinity-settings__helper-link"
-          disabled={disabled}
-          onClick={onResetPreviewWallHeight}
-        >
-          Suggested {formatMm(settings.suggestedWallHeightMm)} mm
-        </button>
-      </div>
+      <SliderNumberField
+        label="Bin height"
+        value={settings.previewWallHeightMm}
+        min={wallMin}
+        max={wallMax}
+        step={0.5}
+        unit="mm"
+        disabled={disabled}
+        sliderInteractionHandlers={sliderInteractionHandlers}
+        onSliderChange={(nextValue) =>
+          update('previewWallHeightMm', clampWallHeight(nextValue), {
+            debounceKind: 'slider',
+          })
+        }
+        onNumberCommit={(nextValue) =>
+          update('previewWallHeightMm', clampWallHeight(nextValue), {
+            debounceKind: 'discrete',
+          })
+        }
+        resetAction={{
+          label: `Suggested ${formatMm(settings.suggestedWallHeightMm)} mm`,
+          onClick: onResetPreviewWallHeight,
+        }}
+      />
 
-      <div className="gridfinity-settings__control">
-        <div className="gridfinity-settings__control-header">
-          <span className="gridfinity-settings__label">Object recess</span>
-          <span className="gridfinity-settings__value">
-            {formatMm(settings.previewObjectRecessMm)} mm
-          </span>
-        </div>
-        <input
-          className="gridfinity-settings__slider"
-          type="range"
-          min={recessMin}
-          max={Math.max(recessMin, recessMax)}
-          step={0.5}
-          disabled={disabled || recessMax <= recessMin}
-          value={clampRecess(settings.previewObjectRecessMm)}
-          {...sliderInteractionHandlers}
-          onChange={(event) =>
-            update('previewObjectRecessMm', clampRecess(event.target.value), {
-              debounceKind: 'slider',
-            })
-          }
-        />
-        <button
-          type="button"
-          className="gridfinity-settings__helper-link"
-          disabled={disabled}
-          onClick={onResetPreviewObjectRecess}
-        >
-          Suggested {formatMm(settings.suggestedObjectRecessMm)} mm
-        </button>
-      </div>
+      <SliderNumberField
+        key={`object-recess-${selectedObjectId ?? 'none'}`}
+        label="Object recess"
+        value={clampRecess(settings.previewObjectRecessMm)}
+        min={recessMin}
+        max={Math.max(recessMin, recessMax)}
+        step={0.5}
+        unit="mm"
+        disabled={disabled || recessMax <= recessMin}
+        sliderInteractionHandlers={sliderInteractionHandlers}
+        onSliderChange={(nextValue) =>
+          update('previewObjectRecessMm', clampRecess(nextValue), {
+            debounceKind: 'slider',
+          })
+        }
+        onNumberCommit={(nextValue) =>
+          update('previewObjectRecessMm', clampRecess(nextValue), {
+            debounceKind: 'discrete',
+          })
+        }
+        resetAction={{
+          label: `Suggested ${formatMm(settings.suggestedObjectRecessMm)} mm`,
+          onClick: onResetPreviewObjectRecess,
+        }}
+      />
 
-      <div className="gridfinity-settings__control">
-        <div className="gridfinity-settings__control-header">
-          <ClearanceLabelWithHelp disabled={disabled} />
-          <span className="gridfinity-settings__value">
-            {formatMm(settings.previewClearanceMm)} mm
-          </span>
-        </div>
-        <input
-          className="gridfinity-settings__slider"
-          type="range"
-          min={clearanceMin}
-          max={clearanceMax}
-          step={0.1}
-          disabled={disabled}
-          value={settings.previewClearanceMm}
-          {...sliderInteractionHandlers}
-          onChange={(event) =>
-            update('previewClearanceMm', clampClearance(event.target.value), {
-              debounceKind: 'slider',
-            })
-          }
-        />
-        <button
-          type="button"
-          className="gridfinity-settings__helper-link"
-          disabled={disabled}
-          onClick={onResetPreviewClearance}
-        >
-          Suggested {formatMm(settings.suggestedPreviewClearanceMm)} mm
-        </button>
-      </div>
+      <SliderNumberField
+        labelNode={<ClearanceLabelWithHelp disabled={disabled} />}
+        ariaLabel="Clearance"
+        value={settings.previewClearanceMm}
+        min={clearanceMin}
+        max={clearanceMax}
+        step={0.1}
+        unit="mm"
+        disabled={disabled}
+        sliderInteractionHandlers={sliderInteractionHandlers}
+        onSliderChange={(nextValue) =>
+          update('previewClearanceMm', clampClearance(nextValue), {
+            debounceKind: 'slider',
+          })
+        }
+        onNumberCommit={(nextValue) =>
+          update('previewClearanceMm', clampClearance(nextValue), {
+            debounceKind: 'discrete',
+          })
+        }
+        resetAction={{
+          label: `Suggested ${formatMm(settings.suggestedPreviewClearanceMm)} mm`,
+          onClick: onResetPreviewClearance,
+        }}
+      />
 
       <details
         className="gridfinity-settings__advanced"

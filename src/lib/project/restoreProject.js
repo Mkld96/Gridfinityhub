@@ -98,6 +98,7 @@ export async function prepareProjectRestore(text, { onProgress } = {}) {
     accurateBackgroundModel: parsed.uiState?.accurateBackgroundModel !== false,
     selectedObjectId: selection.selectedObjectId,
     selectedObjectIds: selection.selectedObjectIds,
+    projectName: parsed.projectName,
     savedAt: parsed.savedAt,
   }
 }

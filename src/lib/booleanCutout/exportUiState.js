@@ -94,6 +94,7 @@ export function buildExportSummary({
   isExactStale,
   sourceFileName,
   enabledObjectCount = 1,
+  projectName = null,
 }) {
   const dimensions = computeExportMeshDimensionsMm(authoritativeGeometry)
 
@@ -111,6 +112,7 @@ export function buildExportSummary({
     objectsLabel: String(Math.max(1, enabledObjectCount)),
     filenameLabel: buildExportFilename(sourceFileName, gridX, gridY, {
       multiObject: enabledObjectCount > 1,
+      projectName,
     }),
   }
 }

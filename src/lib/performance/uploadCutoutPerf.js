@@ -294,6 +294,14 @@ export function logSkippedDuplicateBooleanRequest(reason) {
   console.info('[perf] skippedDuplicateBooleanRequest', { reason })
 }
 
+export function clearInitialExactScheduleAcceptance() {
+  uploadSession.acceptedInitialExactFingerprint = null
+  if (uploadSession.initialPhase === 'pending') {
+    uploadSession.initialPhase = 'open'
+    uploadSession.initialPhaseFingerprint = null
+  }
+}
+
 export function tryClaimUploadInitSchedule() {
   if (!isPerfEnabled()) {
     return true

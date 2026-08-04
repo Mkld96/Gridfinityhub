@@ -16,6 +16,7 @@ import {
   cancelActiveBooleanCutout,
   isBooleanCutoutCancelledError,
   runBooleanCutoutJob,
+  buildBooleanCutoutJobInput,
 } from '../lib/booleanCutout/runBooleanCutoutJob.js'
 import { clearNormalizedCutterCacheForModel } from '../lib/booleanCutout/normalizedCutterCache.js'
 import { clearDisplayCutterGeometryForModel } from '../lib/booleanCutout/displayCutterGeometry.js'
@@ -114,6 +115,8 @@ import {
   shouldSuppressUploadSettlingFingerprintChange,
   tryClaimExactGenerationStart,
   tryClaimUploadInitSchedule,
+  classifyBooleanRequest,
+  clearInitialExactScheduleAcceptance,
 } from '../lib/performance/uploadCutoutPerf.js'
 import {
   computeHasValidCutoutResult,
@@ -126,6 +129,13 @@ import {
   markUploadInitReady,
   shouldQueueFirstUploadSchedule,
 } from '../lib/booleanCutout/uploadInitSchedule.js'
+import { isUploadBooleanReady } from '../lib/booleanCutout/uploadBooleanReadiness.js'
+import { computeCutoutOverlapSummary } from '../lib/booleanCutout/cutoutOverlapSummary.js'
+import {
+  buildInitialVsTransformCutoutPayload,
+  logCutoutOverlapSummary,
+  logInitialVsTransformCutout,
+} from '../lib/booleanCutout/initialCutoutDiagnostics.js'
 import { useGridfinityBlank } from './useGridfinityBlank.js'
 
 function buildJobParams({
@@ -161,10 +171,12 @@ export function useCutoutRegeneration({
   devSlopeInsetPerSide,
   devToolsEnabled,
   isInitializingUploadRef,
+  uploadBooleanReadinessRef = null,
   accurateBackgroundModel = true,
   historyCutoutSyncRef = null,
   centerModelRegenerationRef = null,
   pendingCenterOperationRef = null,
+  projectNameRef = null,
 }) {
   const [geometryMode, setGeometryMode] = useState(GeometryMode.INTERACTIVE)
   const [booleanCutoutRenderGeometry, setBooleanCutoutRenderGeometry] =
@@ -210,6 +222,11 @@ export function useCutoutRegeneration({
   const historyRegenerationContextRef = useRef(null)
   const pendingFirstUploadScheduleRef = useRef(createUploadInitScheduleState())
   const pendingScheduleAttemptIdRef = useRef(null)
+  const uploadCutoutDiagnosticRef = useRef({
+    initialLogged: false,
+    transformLogged: false,
+    initialFingerprint: null,
+  })
 
   cutoutObjectsRef.current = cutoutObjects
   gridfinitySettingsRef.current = gridfinitySettings
@@ -922,6 +939,76 @@ export function useCutoutRegeneration({
         )
       }
 
+      const jobParams = buildAuthoritativeJobParams()
+      let jobInput = null
+      let overlapSummary = null
+      try {
+        jobInput = buildBooleanCutoutJobInput(jobParams)
+        overlapSummary = computeCutoutOverlapSummary(jobInput)
+      } catch (prepError) {
+        setGeometryMode(GeometryMode.ERROR)
+        setCutoutError(
+          prepError instanceof Error
+            ? prepError.message
+            : 'Could not prepare boolean cutout input.',
+        )
+        return false
+      }
+
+      const diagnosticPayload = buildInitialVsTransformCutoutPayload({
+        phase: 'initial',
+        requestId,
+        cutoutObjects: objects,
+        trigger,
+        fingerprint,
+        jobInput,
+        sourceGeometryReady: Boolean(objects[0]?.geometry),
+      })
+      const diagnostics = uploadCutoutDiagnosticRef.current
+      if (trigger === 'upload-init-complete' && !diagnostics.initialLogged) {
+        logInitialVsTransformCutout({ ...diagnosticPayload, phase: 'initial' })
+        diagnostics.initialLogged = true
+        diagnostics.initialFingerprint = fingerprint
+      } else if (
+        !diagnostics.transformLogged &&
+        diagnostics.initialLogged &&
+        fingerprint !== diagnostics.initialFingerprint &&
+        (trigger === 'deferred-after-interaction' ||
+          trigger === 'fingerprint-change')
+      ) {
+        logInitialVsTransformCutout({
+          ...diagnosticPayload,
+          phase: 'after-transform',
+        })
+        diagnostics.transformLogged = true
+      }
+
+      logCutoutOverlapSummary({
+        requestId,
+        phase:
+          trigger === 'upload-init-complete'
+            ? 'initial'
+            : classifyBooleanRequest(trigger) === 'transform'
+              ? 'after-transform'
+              : trigger,
+        boundsOverlap: overlapSummary.boundsOverlap,
+        intersectionVolume: overlapSummary.intersectionVolume,
+        removedVolume: overlapSummary.removedVolume,
+      })
+
+      if (
+        trigger === 'upload-init-complete' &&
+        overlapSummary &&
+        !overlapSummary.boundsOverlap
+      ) {
+        clearInitialExactScheduleAcceptance()
+        recordBooleanRequestSuperseded({
+          requestId,
+          reason: 'initial-cutter-blank-no-overlap',
+        })
+        return false
+      }
+
       recordBooleanRequestStarted({
         trigger,
         requestId,
@@ -944,7 +1031,7 @@ export function useCutoutRegeneration({
 
       try {
         perfMark('upload.cutout.worker.start')
-        const result = await runBooleanCutoutJob(buildAuthoritativeJobParams())
+        const result = await runBooleanCutoutJob(jobParams)
         perfMark('upload.cutout.worker.end')
         recordInteractionWorkerComplete()
 
@@ -1510,22 +1597,13 @@ export function useCutoutRegeneration({
     ],
   )
 
-  const completeUploadInitialization = useCallback(() => {
-    if (uploadInitCompletedRef.current) {
-      return
-    }
-    if (!tryClaimUploadInitSchedule()) {
-      return
-    }
-    uploadInitCompletedRef.current = true
-    if (isInitializingUploadRef) {
-      isInitializingUploadRef.current = false
-    }
-    pendingFirstUploadScheduleRef.current = createUploadInitScheduleState()
-    markUploadInitReady(pendingFirstUploadScheduleRef.current)
-  }, [isInitializingUploadRef])
-
   const queueFirstUploadExactSchedule = useCallback(() => {
+    if (
+      uploadBooleanReadinessRef?.current &&
+      !isUploadBooleanReady(uploadBooleanReadinessRef.current)
+    ) {
+      return
+    }
     const uploadScheduleState = pendingFirstUploadScheduleRef.current
     if (!shouldQueueFirstUploadSchedule(uploadScheduleState)) {
       return
@@ -1545,7 +1623,33 @@ export function useCutoutRegeneration({
         'fingerprint-effect:upload-first',
       )
     })
-  }, [scheduleBackgroundExactGeneration])
+  }, [scheduleBackgroundExactGeneration, uploadBooleanReadinessRef])
+
+  const completeUploadInitialization = useCallback(() => {
+    if (uploadInitCompletedRef.current) {
+      return
+    }
+    if (
+      uploadBooleanReadinessRef?.current &&
+      !isUploadBooleanReady(uploadBooleanReadinessRef.current)
+    ) {
+      return
+    }
+    if (!tryClaimUploadInitSchedule()) {
+      return
+    }
+    uploadInitCompletedRef.current = true
+    if (isInitializingUploadRef) {
+      isInitializingUploadRef.current = false
+    }
+    pendingFirstUploadScheduleRef.current = createUploadInitScheduleState()
+    markUploadInitReady(pendingFirstUploadScheduleRef.current)
+    queueFirstUploadExactSchedule()
+  }, [
+    isInitializingUploadRef,
+    queueFirstUploadExactSchedule,
+    uploadBooleanReadinessRef,
+  ])
 
   useEffect(() => {
     if (isInitializingUploadRef?.current || !generationFingerprint) {
@@ -1689,6 +1793,11 @@ export function useCutoutRegeneration({
     markActiveJobStale('new-model')
     latestRequestIdRef.current += 1
     uploadInitCompletedRef.current = false
+    uploadCutoutDiagnosticRef.current = {
+      initialLogged: false,
+      transformLogged: false,
+      initialFingerprint: null,
+    }
     cacheRef.current.clear()
     disposeCurrentResult()
     setExportPhase(ExportPhase.IDLE)
@@ -1706,6 +1815,11 @@ export function useCutoutRegeneration({
       markActiveJobStale('objects-cleared')
       latestRequestIdRef.current += 1
       uploadInitCompletedRef.current = false
+      uploadCutoutDiagnosticRef.current = {
+        initialLogged: false,
+        transformLogged: false,
+        initialFingerprint: null,
+      }
       cacheRef.current.clear()
       disposeCurrentResult()
       setGeometryMode(GeometryMode.INTERACTIVE)
@@ -1927,6 +2041,7 @@ export function useCutoutRegeneration({
       isExactStale: isCutoutStale,
       sourceFileName: primaryObject.sourceFileName,
       enabledObjectCount: enabledObjects.length,
+      projectName: projectNameRef?.current ?? null,
     })
   }, [
     cutoutObjects,
@@ -1935,6 +2050,7 @@ export function useCutoutRegeneration({
     geometryMode,
     booleanCutoutRenderGeometry,
     isCutoutStale,
+    projectNameRef,
   ])
 
   const handleExportStl = useCallback(async () => {
@@ -2041,6 +2157,7 @@ export function useCutoutRegeneration({
           gridX: snapshot.gridfinitySettings.gridX,
           gridY: snapshot.gridfinitySettings.gridY,
           multiObject: true,
+          projectName: projectNameRef?.current ?? null,
         })
 
         logMultiExportComplete({
@@ -2123,6 +2240,7 @@ export function useCutoutRegeneration({
         gridX: gridfinitySettings.gridX,
         gridY: gridfinitySettings.gridY,
         multiObject: enabledObjects.length > 1,
+        projectName: projectNameRef?.current ?? null,
       })
 
       setExportPhase(ExportPhase.COMPLETE)

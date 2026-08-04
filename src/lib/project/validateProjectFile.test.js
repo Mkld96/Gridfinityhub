@@ -124,7 +124,18 @@ describe('validateProjectFile', () => {
     const parsed = parseProjectJsonText(minimalProjectJson())
     assert.equal(parsed.objects.length, 1)
     assert.equal(parsed.blankSettings.gridX, 2)
+    assert.equal(parsed.projectName, 'Untitled project')
     assert.ok(parsed.objects[0].decodedArrayBuffer)
+  })
+
+  it('loads saved project names and defaults missing names', () => {
+    const withName = parseProjectJsonText(
+      minimalProjectJson({ projectName: 'Phone Holder' }),
+    )
+    assert.equal(withName.projectName, 'Phone Holder')
+
+    const withoutName = parseProjectJsonText(minimalProjectJson())
+    assert.equal(withoutName.projectName, 'Untitled project')
   })
 })
 
@@ -134,6 +145,7 @@ describe('projectDirtyFingerprint', () => {
       cutoutObjects: [],
       gridfinitySettings: DEFAULT_GRIDFINITY_SETTINGS,
       autoGridSizeEnabled: true,
+      projectName: 'Untitled project',
     })
     const current = buildProjectDirtyFingerprint({
       cutoutObjects: [],
@@ -142,9 +154,27 @@ describe('projectDirtyFingerprint', () => {
         gridX: 3,
       },
       autoGridSizeEnabled: true,
+      projectName: 'Untitled project',
     })
 
     assert.equal(isProjectDirty(current, saved), true)
     assert.equal(isProjectDirty(saved, saved), false)
+  })
+
+  it('marks dirty when project name changes', () => {
+    const saved = buildProjectDirtyFingerprint({
+      cutoutObjects: [],
+      gridfinitySettings: DEFAULT_GRIDFINITY_SETTINGS,
+      autoGridSizeEnabled: true,
+      projectName: 'Untitled project',
+    })
+    const renamed = buildProjectDirtyFingerprint({
+      cutoutObjects: [],
+      gridfinitySettings: DEFAULT_GRIDFINITY_SETTINGS,
+      autoGridSizeEnabled: true,
+      projectName: 'Phone Holder',
+    })
+
+    assert.equal(isProjectDirty(renamed, saved), true)
   })
 })

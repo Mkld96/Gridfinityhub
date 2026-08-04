@@ -34,4 +34,17 @@ describe('buildExportFilename', () => {
     assert.equal(sanitizeModelStem('foo   bar.stl'), 'foo-bar')
     assert.equal(sanitizeModelStem('a---b.stl'), 'a-b')
   })
+
+  it('uses project name for STL filenames when provided', () => {
+    assert.equal(
+      buildExportFilename('ignored.stl', 2, 2, { projectName: 'Phone Holder' }),
+      'Phone Holder.stl',
+    )
+    assert.equal(
+      buildExportFilename('ignored.stl', 2, 2, {
+        projectName: 'Phone: Holder / Test?',
+      }),
+      'Phone Holder Test.stl',
+    )
+  })
 })

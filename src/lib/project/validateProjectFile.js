@@ -1,3 +1,4 @@
+import { DEFAULT_PROJECT_NAME, normalizeProjectName } from './projectName.js'
 import {
   MAX_PROJECT_FILE_BYTES,
   PROJECT_FORMAT_ID,
@@ -161,6 +162,7 @@ export function parseProjectJsonText(text) {
     blankSettings: parsed.blankSettings,
     objects,
     uiState: parsed.uiState ?? {},
+    projectName: normalizeProjectName(parsed.projectName, DEFAULT_PROJECT_NAME),
     savedAt: parsed.savedAt ?? null,
     version: parsed.version,
   }

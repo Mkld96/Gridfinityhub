@@ -1,12 +1,19 @@
+import { buildStlDownloadName } from '../project/sanitizeFilename.js'
+
 /**
- * Safe STL filename: gridfinity_{gridX}x{gridY}_{model-stem}.stl
+ * Safe STL filename. When projectName is provided, uses the sanitized project name.
+ * Otherwise falls back to gridfinity_{gridX}x{gridY}_{model-stem}.stl
  */
 export function buildExportFilename(
   sourceFileName,
   gridX,
   gridY,
-  { multiObject = false } = {},
+  { multiObject = false, projectName = null } = {},
 ) {
+  if (projectName) {
+    return buildStlDownloadName(projectName)
+  }
+
   const gridPart = `${Math.max(1, Number(gridX) || 1)}x${Math.max(1, Number(gridY) || 1)}`
 
   if (multiObject) {
