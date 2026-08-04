@@ -1,23 +1,13 @@
 import { useId, useRef, useState } from 'react'
 import { uploadStlFile } from '../../lib/uploadStlFile.js'
+import { useTemporaryStatus } from '../../hooks/useTemporaryStatus.js'
 import './UploadStlButton.css'
 
-function formatLoadedModelStatus(loadedModelCount) {
-  if (loadedModelCount <= 0) {
-    return null
-  }
-  if (loadedModelCount === 1) {
-    return '1 model loaded'
-  }
-  return `${loadedModelCount} models loaded`
-}
-
-export default function UploadStlButton({ onStlLoaded, loadedModelCount = 0 }) {
+export default function UploadStlButton({ onStlLoaded }) {
   const inputId = useId()
   const inputRef = useRef(null)
-  const [fileName, setFileName] = useState(null)
   const [loading, setLoading] = useState(false)
-  const loadedStatus = formatLoadedModelStatus(loadedModelCount)
+  const { statusMessage, statusTone, showSuccess, showError } = useTemporaryStatus()
 
   async function handleFileChange(event) {
     const file = event.target.files?.[0]
@@ -29,11 +19,11 @@ export default function UploadStlButton({ onStlLoaded, loadedModelCount = 0 }) {
 
     setLoading(true)
     try {
-      const loadResult = await uploadStlFile(file, onStlLoaded)
-      setFileName(loadResult.fileName)
+      await uploadStlFile(file, onStlLoaded)
+      showSuccess('Model uploaded')
     } catch (error) {
       console.error(error)
-      window.alert(
+      showError(
         error instanceof Error ? error.message : 'Failed to load STL file',
       )
     } finally {
@@ -59,15 +49,19 @@ export default function UploadStlButton({ onStlLoaded, loadedModelCount = 0 }) {
       >
         {loading ? 'Uploading…' : 'Upload model'}
       </button>
-      {loadedStatus ? (
-        <p className="upload-stl__status" aria-live="polite">
-          {loadedStatus}
-        </p>
-      ) : null}
-      {fileName ? (
-        <p className="upload-stl__filename" title={fileName}>
-          {fileName}
-        </p>
+      {statusMessage ? (
+        statusTone === 'error' ? (
+          <p
+            className="upload-stl__status upload-stl__status--error"
+            role="alert"
+          >
+            {statusMessage}
+          </p>
+        ) : (
+          <p className="upload-stl__status" aria-live="polite">
+            {statusMessage}
+          </p>
+        )
       ) : null}
     </div>
   )

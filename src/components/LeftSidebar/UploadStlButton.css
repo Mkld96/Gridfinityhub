@@ -3,6 +3,8 @@
   flex-direction: column;
   gap: 6px;
   min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
 .upload-stl__input {
@@ -33,6 +35,7 @@
   transition:
     border-color 0.15s,
     background 0.15s;
+  box-sizing: border-box;
 }
 
 .upload-stl__button:hover {
@@ -51,16 +54,15 @@
 }
 
 .upload-stl__status {
+  margin: 0;
   font-size: 11px;
   color: var(--color-text-dim);
-}
-
-.upload-stl__filename {
-  font-size: 11px;
-  color: var(--color-text-dim);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   max-width: 100%;
   min-width: 0;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+}
+
+.upload-stl__status--error {
+  color: #f87171;
 }

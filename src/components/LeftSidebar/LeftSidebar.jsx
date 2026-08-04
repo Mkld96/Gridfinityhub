@@ -88,10 +88,7 @@ export default function LeftSidebar({
       <div className="sidebar__content">
         <section className="sidebar__section">
           <h3 className="sidebar__section-title">Model</h3>
-          <UploadStlButton
-            onStlLoaded={onStlLoaded}
-            loadedModelCount={cutoutObjects.length}
-          />
+          <UploadStlButton onStlLoaded={onStlLoaded} />
         </section>
         <section className="sidebar__section">
           <h3 className="sidebar__section-title">Placement</h3>

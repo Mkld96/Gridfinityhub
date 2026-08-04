@@ -1,6 +1,8 @@
 .cutout-objects {
   display: grid;
   gap: 8px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .cutout-objects__header {

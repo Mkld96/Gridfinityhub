@@ -11,14 +11,6 @@ import SliderNumberField from '../shared/SliderNumberField.jsx'
 import CutoutObjectsPanel from './CutoutObjectsPanel.jsx'
 import './GridfinitySettings.css'
 
-function clampMm(value, min = 1) {
-  const parsed = Number.parseFloat(String(value))
-  if (Number.isNaN(parsed) || parsed < min) {
-    return min
-  }
-  return parsed
-}
-
 const CLEARANCE_HELP_TEXT =
   'Extra space around the object. Clearance is applied during cutout generation and export.'
 
@@ -394,44 +386,6 @@ export default function GridfinitySettings({
             Preview cutout holes in the editor while arranging multiple objects.
             Export still uses exact geometry.
           </p>
-        </div>
-      </details>
-
-      <details className="gridfinity-settings__advanced">
-        <summary className="gridfinity-settings__advanced-summary">
-          Export options
-        </summary>
-        <div className="gridfinity-settings__advanced-body">
-          <label className="gridfinity-settings__field">
-            <span className="gridfinity-settings__label">Bin height (mm)</span>
-            <input
-              className="gridfinity-settings__input"
-              type="number"
-              min={1}
-              step={1}
-              disabled={disabled}
-              value={settings.heightMm}
-              onChange={(event) =>
-                update('heightMm', clampMm(event.target.value))
-              }
-            />
-          </label>
-          <label className="gridfinity-settings__field">
-            <span className="gridfinity-settings__label">
-              Finger clearance (mm)
-            </span>
-            <input
-              className="gridfinity-settings__input"
-              type="number"
-              min={0}
-              step={0.5}
-              disabled={disabled}
-              value={settings.fingerClearanceMm}
-              onChange={(event) =>
-                update('fingerClearanceMm', clampMm(event.target.value, 0))
-              }
-            />
-          </label>
         </div>
       </details>
     </div>

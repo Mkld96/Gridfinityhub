@@ -5,6 +5,8 @@
   margin-top: 10px;
   padding-top: 10px;
   border-top: 1px dashed rgba(255, 255, 255, 0.12);
+  min-width: 0;
+  max-width: 100%;
 }
 
 .dev-underside-style__label {
