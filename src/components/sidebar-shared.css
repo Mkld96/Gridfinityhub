@@ -34,18 +34,20 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--app-gap);
-  padding: var(--sidebar-content-padding) calc(var(--sidebar-content-padding) + 2px);
+  padding: var(--sidebar-content-padding) var(--sidebar-content-inset-x)
+    clamp(3px, 0.45vw, 5px);
   border-bottom: 1px solid var(--color-border-subtle);
   flex-shrink: 0;
   min-width: 0;
 }
 
 .sidebar__title {
-  font-size: clamp(10px, 0.65rem + 0.1vw, 11px);
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--color-text-muted);
+  font-family: var(--font-sans);
+  font-size: var(--sidebar-panel-title-size);
+  font-weight: var(--sidebar-panel-title-weight);
+  line-height: var(--sidebar-panel-title-line-height);
+  letter-spacing: 0;
+  color: var(--color-text);
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -81,12 +83,13 @@
   min-height: 0;
   min-width: 0;
   max-width: 100%;
-  padding: var(--sidebar-content-padding);
+  padding: clamp(5px, 0.75vw, 7px) var(--sidebar-content-inset-x)
+    var(--sidebar-content-padding);
   overflow-x: auto;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: clamp(10px, 1.5vw, 14px);
+  gap: clamp(8px, 1.2vw, 12px);
   box-sizing: border-box;
   scrollbar-width: thin;
   scrollbar-color: var(--color-border) var(--color-bg-panel);
@@ -119,11 +122,15 @@
 }
 
 .sidebar__section-title {
-  font-size: clamp(10px, 0.65rem + 0.1vw, 11px);
-  font-weight: 600;
+  font-size: var(--sidebar-section-title-size);
+  font-weight: var(--sidebar-section-title-weight);
+  line-height: var(--sidebar-section-title-line-height);
   text-transform: uppercase;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.04em;
   color: var(--color-text-muted);
+  min-width: 0;
+  overflow-wrap: anywhere;
+  margin: 0 0 1px;
 }
 
 .sidebar__placeholder {
@@ -134,12 +141,12 @@
 
 /* Compact spacing */
 .app-shell--compact .sidebar__content {
-  gap: 10px;
+  gap: 8px;
 }
 
 .app-shell--compact .sidebar__header {
   padding-top: 8px;
-  padding-bottom: 8px;
+  padding-bottom: 4px;
 }
 
 /* Drawer overlay */

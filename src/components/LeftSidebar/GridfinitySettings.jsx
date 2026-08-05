@@ -187,7 +187,6 @@ export default function GridfinitySettings({
             : 'gridfinity-settings__grid-size'
         }
       >
-        <span className="gridfinity-settings__group-label">Grid size</span>
         <div className="gridfinity-settings__grid-row">
           <GridCellInput
             label="Grid X"

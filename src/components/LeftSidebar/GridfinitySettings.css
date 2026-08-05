@@ -171,11 +171,14 @@
 }
 
 .gridfinity-settings__group-label {
-  font-size: 10px;
-  font-weight: 600;
+  font-size: var(--sidebar-section-title-size);
+  font-weight: var(--sidebar-section-title-weight);
+  line-height: var(--sidebar-section-title-line-height);
   text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--color-text-dim);
+  letter-spacing: 0.04em;
+  color: var(--color-text-muted);
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .gridfinity-settings__grid-size {

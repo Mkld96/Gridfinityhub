@@ -103,7 +103,7 @@ export default function LeftSidebar({
           />
         </section>
         <section className="sidebar__section">
-          <h3 className="sidebar__section-title">Gridfinity</h3>
+          <h3 className="sidebar__section-title">Grid size</h3>
           <GridfinitySettings
             disabled={!hasModel}
             settings={gridfinitySettings}

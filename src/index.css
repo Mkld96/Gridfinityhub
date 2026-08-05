@@ -20,6 +20,13 @@
   --app-gap: clamp(0.35rem, 0.8vw, 0.9rem);
   --app-font-size: clamp(12px, 0.72rem + 0.12vw, 13px);
   --sidebar-content-padding: clamp(8px, 1.2vw, 12px);
+  --sidebar-content-inset-x: var(--sidebar-content-padding);
+  --sidebar-panel-title-size: clamp(20px, 1.2rem + 0.35vw, 24px);
+  --sidebar-panel-title-weight: 600;
+  --sidebar-panel-title-line-height: 1.2;
+  --sidebar-section-title-size: clamp(13px, 0.8125rem + 0.08vw, 14px);
+  --sidebar-section-title-weight: 600;
+  --sidebar-section-title-line-height: 1.25;
 
   font-family: var(--font-sans);
   font-size: var(--app-font-size);
