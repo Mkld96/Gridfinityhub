@@ -1,5 +1,6 @@
 import { resolveModelPlacement } from '../modelOrientation/resolveModelPlacement.js'
 import { getObjectRotation } from '../cutoutObjects/cutoutObjectState.js'
+import { computeObjectBinPlacement } from '../cutoutObjects/combinedObjectBounds.js'
 import {
   buildCutterFromNormalized,
   getOrCreateNormalizedCutterMesh,
@@ -49,7 +50,11 @@ export function buildCutterTriangleMesh(
 /**
  * Build cutter meshes for all enabled cutout objects (main thread).
  */
-export function buildCuttersForCutoutObjects(cutoutObjects, binPreviewBase) {
+export function buildCuttersForCutoutObjects(
+  cutoutObjects,
+  binPreviewBase,
+  sharedBinPlacement = null,
+) {
   const cutters = []
 
   for (const object of cutoutObjects ?? []) {
@@ -58,10 +63,12 @@ export function buildCuttersForCutoutObjects(cutoutObjects, binPreviewBase) {
     }
 
     const rotation = getObjectRotation(object)
-    const binPreview = {
-      ...binPreviewBase,
-      objectRecessMm: object.recessMm,
-    }
+    const binPreview = sharedBinPlacement
+      ? computeObjectBinPlacement(sharedBinPlacement, object)
+      : {
+          ...binPreviewBase,
+          objectRecessMm: object.recessMm,
+        }
 
     try {
       const cutter = buildCutterTriangleMesh(

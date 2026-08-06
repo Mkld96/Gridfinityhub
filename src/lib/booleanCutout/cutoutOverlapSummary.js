@@ -46,6 +46,16 @@ function intersectionVolumeMm3(a, b) {
   return dx * dy * dz
 }
 
+export function serializeBoundsPlain(bounds) {
+  if (!boundsValid(bounds)) {
+    return null
+  }
+  return {
+    min: { ...bounds.min },
+    max: { ...bounds.max },
+  }
+}
+
 export function computeTriangleMeshBounds(mesh) {
   const bounds = initBounds()
   const verts = mesh?.vertProperties

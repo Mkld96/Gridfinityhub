@@ -118,6 +118,7 @@ import {
   tryClaimUploadInitSchedule,
   classifyBooleanRequest,
   clearInitialExactScheduleAcceptance,
+  hasInitialBooleanWorkerStarted,
 } from '../lib/performance/uploadCutoutPerf.js'
 import {
   computeHasValidCutoutResult,
@@ -138,9 +139,30 @@ import {
 import { computeCutoutOverlapSummary } from '../lib/booleanCutout/cutoutOverlapSummary.js'
 import {
   classifyBooleanSubtractionNoOp,
+  inspectBooleanSubtraction,
+  mapBooleanSubtractionNoOpReason,
 } from '../lib/booleanCutout/booleanSubtractionInspection.js'
-import { buildGuideCutterTransformMatch } from '../lib/booleanCutout/guideCutterTransformMatch.js'
+import {
+  buildAuthoritativeGuideWorkerTransform,
+  buildInitialVsMovedSubtractionSnapshot,
+  logBooleanSubtractionInspection,
+  logBooleanSubtractionInspectionMissing,
+  logBooleanSubtractionNoOp,
+  logGuideWorkerCutoutTransform,
+  logInitialVsMovedSubtraction,
+  resolveSubtractionPhase,
+} from '../lib/booleanCutout/booleanSubtractionDiagnostics.js'
+import { logBooleanJobFailed } from '../lib/booleanCutout/booleanJobDiagnostics.js'
+import { buildBlankBodyCacheKey } from '../lib/booleanCutout/blankBodyCacheKey.js'
 import { logInitialUploadRegression } from '../lib/booleanCutout/initialUploadRegressionDiagnostics.js'
+import {
+  observeInitialUploadFingerprint,
+  recordInitialUploadDebounceCancelled,
+  recordInitialUploadSchedulingEffectCleanup,
+  recordInitialUploadSessionReset,
+  recordInitialUploadUserInteraction,
+  syncInitialUploadLifecycleSnapshot,
+} from '../lib/booleanCutout/initialUploadTimelineDiagnostics.js'
 import {
   clearPendingRotationOperation,
   getPendingRotationOperation,
@@ -238,6 +260,7 @@ export function useCutoutRegeneration({
   const historyRegenerationContextRef = useRef(null)
   const pendingFirstUploadScheduleRef = useRef(createUploadInitScheduleState())
   const pendingScheduleAttemptIdRef = useRef(null)
+  const queueFirstUploadExactScheduleRef = useRef(null)
 
   const recoverStaleActiveRequestState = useCallback((fingerprint = null) => {
     const activeFingerprint = activeFingerprintRef.current
@@ -267,7 +290,35 @@ export function useCutoutRegeneration({
     return true
   }, [])
 
-  const syncLifecycleSnapshot = useCallback(() => {}, [
+  const syncLifecycleSnapshot = useCallback((partial = {}) => {
+    const objects = cutoutObjectsRef.current
+    const primaryObject = objects?.[0] ?? null
+    const enabledCount = getEnabledCutoutObjects(objects ?? []).length
+    syncInitialUploadLifecycleSnapshot(partial, {
+      objectId: primaryObject?.id ?? null,
+      assetId: primaryObject?.assetId ?? null,
+      meshRevision: primaryObject?.meshRevision ?? 0,
+      fingerprint: generationFingerprintRef.current,
+      activeRequestId: activeRequestIdRef.current,
+      activeRequestFingerprint: activeFingerprintRef.current,
+      uploadBooleanReadiness: uploadBooleanReadinessRef?.current ?? null,
+      uploadInitCompleted: uploadInitCompletedRef.current,
+      geometryReady: Boolean(primaryObject?.geometry),
+      orientationReady: Boolean(primaryObject?.autoOrientation),
+      placementReady: Boolean(uploadBooleanReadinessRef?.current?.layoutSettled),
+      settingsReady: Boolean(uploadBooleanReadinessRef?.current?.settingsMerged),
+      renderSource: resolveCenterTraceRenderSource({
+        enabledObjectCount: enabledCount,
+        showExactInEditor: Boolean(
+          booleanCutoutRenderGeometry &&
+            exactResultFingerprint === generationFingerprintRef.current,
+        ),
+        geometryMode,
+      }),
+    })
+  }, [
+    booleanCutoutRenderGeometry,
+    exactResultFingerprint,
     geometryMode,
     uploadBooleanReadinessRef,
   ])
@@ -1096,16 +1147,37 @@ export function useCutoutRegeneration({
         jobInput = buildBooleanCutoutJobInput(jobParams)
         overlapSummary = computeCutoutOverlapSummary(jobInput)
       } catch (prepError) {
+        logBooleanJobFailed({
+          requestId,
+          trigger,
+          stage: 'main-thread-prep',
+          error: prepError,
+          objectId: getEnabledCutoutObjects(objects)[0]?.id ?? null,
+        })
         setGeometryMode(GeometryMode.ERROR)
         setCutoutError(
           prepError instanceof Error
             ? prepError.message
             : 'Could not prepare boolean cutout input.',
         )
+        syncLifecycleSnapshot({
+          resultAccepted: false,
+          resultRejectedReason: 'main-thread-prep-failed',
+          exactResultExists: false,
+          exactResultValid: false,
+          stopReason: 'main-thread-prep-failed',
+        })
         return false
       }
 
       const primaryObject = getEnabledCutoutObjects(objects)[0] ?? objects[0] ?? null
+      const blankCacheKey = buildBlankBodyCacheKey(jobInput.block)
+      const jobTrace = {
+        requestId,
+        trigger,
+        blankCacheKey,
+        objectId: primaryObject?.id ?? null,
+      }
       const sharedPlacement = computeSharedBinPlacement(
         objects,
         gridfinitySettingsRef.current,
@@ -1114,15 +1186,34 @@ export function useCutoutRegeneration({
         primaryObject && sharedPlacement
           ? computeObjectBinPlacement(sharedPlacement, primaryObject)
           : null
-      const transformMatch =
+      const primaryCutter = jobInput?.cutters?.[0] ?? null
+      const subtractionPhase = resolveSubtractionPhase(trigger)
+      const authoritativeTransform =
         primaryObject && objectBinPlacement
-          ? buildGuideCutterTransformMatch({
+          ? buildAuthoritativeGuideWorkerTransform({
               geometry: primaryObject.geometry,
               quaternion: getObjectRotation(primaryObject),
               positionOffset: primaryObject.position,
               binPreview: objectBinPlacement,
+              workerCutter: primaryCutter,
             })
           : null
+
+      if (primaryObject && authoritativeTransform) {
+        logGuideWorkerCutoutTransform({
+          phase: subtractionPhase,
+          objectId: primaryObject.id,
+          transform: authoritativeTransform,
+          requestId,
+          trigger,
+        })
+      }
+
+      const transformMatch = authoritativeTransform
+        ? {
+            positionMatches: authoritativeTransform.worldBoundsMatch,
+          }
+        : null
 
       const rotationOp = getPendingRotationOperation()
       if (rotationOp && primaryObject?.id === rotationOp.objectId) {
@@ -1153,6 +1244,15 @@ export function useCutoutRegeneration({
         overlapSummary &&
         !overlapSummary.boundsOverlap
       ) {
+        logBooleanJobFailed({
+          requestId,
+          trigger,
+          stage: 'overlap-check',
+          errorName: 'InitialCutterBlankNoOverlap',
+          errorMessage: 'Initial cutter and blank bounds do not overlap.',
+          blankCacheKey,
+          objectId: primaryObject?.id ?? null,
+        })
         clearInitialExactScheduleAcceptance()
         recordBooleanRequestSuperseded({
           requestId,
@@ -1222,7 +1322,10 @@ export function useCutoutRegeneration({
 
       try {
         perfMark('upload.cutout.worker.start')
-        const result = await runBooleanCutoutJob(jobParams)
+        const result = await runBooleanCutoutJob({
+          ...jobParams,
+          trace: jobTrace,
+        })
         perfMark('upload.cutout.worker.end')
         recordInteractionWorkerComplete()
         syncLifecycleSnapshot({ workerCompleted: true, requestId })
@@ -1250,13 +1353,68 @@ export function useCutoutRegeneration({
 
         const inspection = result.subtractionInspection
 
-        if (inspection && !inspection.subtractionChangedVolume) {
-          const noOpReason = classifyBooleanSubtractionNoOp({
+        if (inspection) {
+          logBooleanSubtractionInspection({
+            requestId,
+            trigger,
+            objectId: primaryObject?.id ?? null,
             ...inspection,
-            transformMismatch: transformMatch
-              ? !transformMatch.positionMatches
+          })
+
+          const movedSnapshot = buildInitialVsMovedSubtractionSnapshot({
+            phase: subtractionPhase,
+            requestId,
+            trigger,
+            object: primaryObject,
+            binPreview: objectBinPlacement,
+            inspection,
+            overlapSummary,
+          })
+          logInitialVsMovedSubtraction(movedSnapshot)
+        }
+
+        if (
+          trigger === 'upload-init-complete' &&
+          !inspection
+        ) {
+          logBooleanSubtractionInspectionMissing({ requestId, trigger })
+        }
+
+        if (inspection && !inspection.subtractionChangedVolume) {
+          const noOpReason = mapBooleanSubtractionNoOpReason({
+            ...inspection,
+            transformMismatch: authoritativeTransform
+              ? !authoritativeTransform.worldBoundsMatch
+              : false,
+            worldBoundsMismatch: authoritativeTransform
+              ? !authoritativeTransform.worldBoundsMatch
+              : false,
+          }) ?? classifyBooleanSubtractionNoOp({
+            ...inspection,
+            transformMismatch: authoritativeTransform
+              ? !authoritativeTransform.worldBoundsMatch
               : false,
           })
+
+          logBooleanSubtractionNoOp({
+            requestId,
+            reason: noOpReason,
+            blankVolume: inspection.blankVolume,
+            cutterVolume: inspection.cutterVolume,
+            intersectionVolume: inspection.intersectionVolume,
+            removedVolume: inspection.removedVolume,
+          })
+
+          logBooleanJobFailed({
+            requestId,
+            trigger,
+            stage: 'result-validation',
+            errorName: 'BooleanSubtractionNoOp',
+            errorMessage: `Subtraction produced no volume change (${noOpReason}).`,
+            blankCacheKey,
+            objectId: primaryObject?.id ?? null,
+          })
+
           recordBooleanRequestSuperseded({
             requestId,
             reason: `boolean-subtraction-no-op:${noOpReason}`,
@@ -1274,6 +1432,40 @@ export function useCutoutRegeneration({
             exactResultExists: false,
             exactResultValid: false,
             stopReason: `boolean-subtraction-no-op:${noOpReason}`,
+          })
+          return false
+        }
+
+        if (
+          inspection &&
+          !inspection.subtractionChangedTriangles &&
+          inspection.subtractionChangedVolume
+        ) {
+          logBooleanSubtractionNoOp({
+            requestId,
+            reason: 'result-equals-blank',
+            blankVolume: inspection.blankVolume,
+            cutterVolume: inspection.cutterVolume,
+            intersectionVolume: inspection.intersectionVolume,
+            removedVolume: inspection.removedVolume,
+          })
+          recordBooleanRequestSuperseded({
+            requestId,
+            reason: 'boolean-subtraction-no-op:result-equals-blank',
+          })
+          disposeBooleanCutoutGeometryPair({
+            authoritativeGeometry: result.authoritativeGeometry,
+            renderGeometry: result.renderGeometry,
+          })
+          clearInitialExactScheduleAcceptance()
+          prevFingerprintRef.current = storedFingerprintRef.current
+          setGeometryMode(GeometryMode.INTERACTIVE)
+          syncLifecycleSnapshot({
+            resultAccepted: false,
+            resultRejectedReason: 'result-equals-blank',
+            exactResultExists: false,
+            exactResultValid: false,
+            stopReason: 'boolean-subtraction-no-op:result-equals-blank',
           })
           return false
         }
@@ -1313,6 +1505,13 @@ export function useCutoutRegeneration({
             ? GeometryMode.EXACT_READY
             : GeometryMode.ERROR,
         )
+        syncLifecycleSnapshot({
+          resultAccepted: false,
+          resultRejectedReason: failure.primary ?? error?.message ?? 'worker-failed',
+          exactResultExists: false,
+          exactResultValid: false,
+          stopReason: error?.workerStage ?? 'worker-failed',
+        })
         return false
       }
     },
@@ -1331,6 +1530,9 @@ export function useCutoutRegeneration({
       clearTimeout(debounceTimerRef.current)
       debounceTimerRef.current = null
     }
+    if (hadTimer) {
+      recordInitialUploadDebounceCancelled('cancel-pending-debounce')
+    }
     if (hadTimer && pendingFingerprint) {
       const centerContext = centerModelRegenerationRef?.current
       if (centerContext?.fingerprint === pendingFingerprint) {
@@ -1344,6 +1546,24 @@ export function useCutoutRegeneration({
       }
     }
     pendingFingerprintRef.current = null
+    if (
+      hadTimer &&
+      uploadInitCompletedRef.current &&
+      !hasInitialBooleanWorkerStarted() &&
+      getInitialPhase() === 'open'
+    ) {
+      pendingFirstUploadScheduleRef.current = createUploadInitScheduleState()
+      markUploadInitReady(pendingFirstUploadScheduleRef.current)
+      queueMicrotask(() => {
+        if (
+          uploadInitCompletedRef.current &&
+          !hasInitialBooleanWorkerStarted() &&
+          getInitialPhase() === 'open'
+        ) {
+          queueFirstUploadExactScheduleRef.current?.()
+        }
+      })
+    }
     if (
       hadTimer &&
       pendingFingerprint &&
@@ -1822,13 +2042,21 @@ export function useCutoutRegeneration({
         scheduleAccepted: true,
         scheduleSkippedReason: null,
         stopReason: null,
+        fingerprint,
+        requestId: latestRequestIdRef.current + 1,
       })
-      if (isInitialExactScheduleTrigger(trigger)) {
-        syncLifecycleSnapshot({
-          fingerprint,
-          scheduleAttempted: true,
-          scheduleAccepted: true,
+
+      if (trigger === 'upload-init-complete') {
+        prevFingerprintRef.current = fingerprint
+        pendingFingerprintRef.current = fingerprint
+        recordSingleObjectSchedule()
+        logCenterModelScheduleOutcome(fingerprint, {
+          accepted: true,
+          deduplicated: false,
+          reason: 'initial-immediate-start',
         })
+        startExactGenerationNow(trigger, fingerprint, `${caller}:immediate`)
+        return
       }
 
       logCenterModelScheduleOutcome(fingerprint, {
@@ -1843,19 +2071,6 @@ export function useCutoutRegeneration({
       }
 
       prevFingerprintRef.current = fingerprint
-
-      if (import.meta.env.DEV && trigger === 'deferred-after-interaction') {
-        const counters = getEditorRenderPerfCounters()
-        logSingleObjectRegeneration({
-          sessionScheduleCount: counters.singleObjectScheduleCount,
-          interactionScheduleCount: counters.interactionScheduleCount,
-          booleanRequestCount: counters.booleanRequestCount,
-          interactionBooleanRequestCount: counters.interactionBooleanRequestCount,
-          debounceMs,
-          displayProxyBuildCount: counters.displayCutterGeometryBuildCount,
-        })
-      }
-
       pendingFingerprintRef.current = fingerprint
 
       const centerContextAtSchedule = centerModelRegenerationRef?.current
@@ -1866,6 +2081,18 @@ export function useCutoutRegeneration({
           scheduled: true,
           cancelled: false,
           fired: false,
+        })
+      }
+
+      if (import.meta.env.DEV && trigger === 'deferred-after-interaction') {
+        const counters = getEditorRenderPerfCounters()
+        logSingleObjectRegeneration({
+          sessionScheduleCount: counters.singleObjectScheduleCount,
+          interactionScheduleCount: counters.interactionScheduleCount,
+          booleanRequestCount: counters.booleanRequestCount,
+          interactionBooleanRequestCount: counters.interactionBooleanRequestCount,
+          debounceMs,
+          displayProxyBuildCount: counters.displayCutterGeometryBuildCount,
         })
       }
 
@@ -1969,6 +2196,15 @@ export function useCutoutRegeneration({
       uploadInitCompletedRef.current &&
       !isInitializingUploadRef?.current
     ) {
+      if (
+        !hasInitialBooleanWorkerStarted() &&
+        getInitialPhase() === 'open'
+      ) {
+        pendingFirstUploadScheduleRef.current = createUploadInitScheduleState()
+        markUploadInitReady(pendingFirstUploadScheduleRef.current)
+        queueFirstUploadExactSchedule()
+        return
+      }
       syncLifecycleSnapshot({ stopReason: 'upload-init-already-completed' })
       return
     }
@@ -2005,17 +2241,32 @@ export function useCutoutRegeneration({
       syncLifecycleSnapshot({
         stopReason: 'fingerprint-effect-initializing-upload',
       })
-      return
+      return () => {
+        recordInitialUploadSchedulingEffectCleanup('fingerprint-regeneration-effect')
+      }
     }
     if (!generationFingerprint) {
       syncLifecycleSnapshot({ stopReason: 'fingerprint-effect-no-fingerprint' })
-      return
+      return () => {
+        recordInitialUploadSchedulingEffectCleanup('fingerprint-regeneration-effect')
+      }
     }
     if (!uploadInitCompletedRef.current) {
       syncLifecycleSnapshot({
         stopReason: 'fingerprint-effect-upload-init-incomplete',
       })
-      return
+      return () => {
+        recordInitialUploadSchedulingEffectCleanup('fingerprint-regeneration-effect')
+      }
+    }
+
+    if (generationFingerprint) {
+      observeInitialUploadFingerprint({
+        fingerprint: generationFingerprint,
+        previousFingerprint: prevFingerprintRef.current,
+        activeRequestFingerprint: activeFingerprintRef.current,
+        source: 'fingerprint-effect',
+      })
     }
 
     if (pendingFirstUploadScheduleRef.current.pendingFirstUpload) {
@@ -2126,6 +2377,10 @@ export function useCutoutRegeneration({
     }
 
     scheduleBackgroundExactGeneration(trigger, 'fingerprint-effect')
+
+    return () => {
+      recordInitialUploadSchedulingEffectCleanup('fingerprint-regeneration-effect')
+    }
   }, [
     booleanCutoutRenderGeometry,
     cutoutObjects,
@@ -2148,17 +2403,31 @@ export function useCutoutRegeneration({
     if (!session || session === trackedUploadSessionRef.current) {
       return
     }
+    const previousSession = trackedUploadSessionRef.current
     trackedUploadSessionRef.current = session
+
+    if (previousSession === 0) {
+      return
+    }
+
     uploadInitCompletedRef.current = false
     prevFingerprintRef.current = null
     pendingFirstUploadScheduleRef.current = createUploadInitScheduleState()
     recoverStaleActiveRequestState()
     clearInitialExactScheduleAcceptance()
+    recordInitialUploadSessionReset({
+      previousSession,
+      nextSession: session,
+      uploadInitCompletedReset: true,
+      prevFingerprintReset: true,
+    })
   }, [
     cutoutObjects,
     recoverStaleActiveRequestState,
     uploadBooleanReadinessRef,
   ])
+
+  queueFirstUploadExactScheduleRef.current = queueFirstUploadExactSchedule
 
   useEffect(() => {
     syncLifecycleSnapshot()
@@ -2284,6 +2553,10 @@ export function useCutoutRegeneration({
 
   useEffect(() => {
     return onEditorInteractingChange((interacting) => {
+      if (interacting) {
+        recordInitialUploadUserInteraction('editor-interacting')
+      }
+
       const wasInteracting = wasEditorInteractingRef.current
       wasEditorInteractingRef.current = interacting
 

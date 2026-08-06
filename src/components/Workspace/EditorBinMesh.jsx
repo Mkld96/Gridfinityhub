@@ -17,6 +17,10 @@ import {
   recordBinRender,
   recordGeometrySwap,
 } from '../../lib/performance/editorRenderPerf.js'
+import {
+  isInitialUploadTimelineActive,
+  notifyInitialUploadExactRendered,
+} from '../../lib/booleanCutout/initialUploadTimelineDiagnostics.js'
 
 const EMPTY_GEOMETRY = new THREE.BufferGeometry()
 
@@ -183,6 +187,18 @@ function EditorBinMesh({
     selectedRenderSource,
     useStencilBlank,
   ])
+
+  useEffect(() => {
+    if (!import.meta.env.DEV) {
+      return
+    }
+    if (
+      selectedRenderSource === 'single-exact' &&
+      isInitialUploadTimelineActive()
+    ) {
+      notifyInitialUploadExactRendered(selectedRenderSource)
+    }
+  }, [selectedRenderSource])
 
   useEffect(() => {
     if (!import.meta.env.DEV || import.meta.env.VITE_GRIDFINITY_PERF_VERBOSE !== '1') {

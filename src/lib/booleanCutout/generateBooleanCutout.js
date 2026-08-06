@@ -1,5 +1,8 @@
 import { createBooleanCutoutGeometryFromManifold } from './manifoldToThreeGeometry.js'
 import {
+  logBooleanJobFailed,
+} from './booleanJobDiagnostics.js'
+import {
   isPerfVerbose,
   perfMark,
   perfMeasure,
@@ -161,6 +164,7 @@ export function generateBooleanCutout({
   cutter,
   cutters,
   skipNonIntersectingCutters = false,
+  trace = null,
 }) {
   const cutterList = cutters ?? (cutter ? [cutter] : [])
   if (cutterList.length === 0) {
@@ -228,6 +232,14 @@ export function generateBooleanCutout({
             subtractionInspection: event.data.subtractionInspection ?? null,
           })
         } catch (error) {
+          logBooleanJobFailed({
+            requestId: trace?.requestId ?? null,
+            trigger: trace?.trigger ?? null,
+            stage: 'geometry-conversion',
+            error,
+            blankCacheKey: trace?.blankCacheKey ?? null,
+            objectId: trace?.objectId ?? null,
+          })
           reject(error)
         }
         return
@@ -241,12 +253,30 @@ export function generateBooleanCutout({
       err.diagnostics = failure.diagnostics
       err.repairReport = failure.repairReport
       err.objectName = failure.objectName
+      err.workerStage = failure.stage ?? null
+      logBooleanJobFailed({
+        requestId: trace?.requestId ?? null,
+        trigger: trace?.trigger ?? null,
+        stage: failure.stage ?? 'worker-response',
+        error: err,
+        blankCacheKey: trace?.blankCacheKey ?? null,
+        objectId: trace?.objectId ?? null,
+      })
       reject(err)
     }
 
     const onError = (event) => {
       cleanup()
-      reject(new Error(event.message ?? 'Boolean cutout worker failed.'))
+      const err = new Error(event.message ?? 'Boolean cutout worker failed.')
+      logBooleanJobFailed({
+        requestId: trace?.requestId ?? null,
+        trigger: trace?.trigger ?? null,
+        stage: 'worker-runtime',
+        error: err,
+        blankCacheKey: trace?.blankCacheKey ?? null,
+        objectId: trace?.objectId ?? null,
+      })
+      reject(err)
     }
 
     activeJob = { id, reject, cleanup }
@@ -272,6 +302,7 @@ export function generateBooleanCutout({
         block,
         cutters: cuttersCopy,
         skipNonIntersectingCutters,
+        trace,
       },
       transferables,
     )

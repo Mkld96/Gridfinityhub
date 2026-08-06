@@ -235,6 +235,30 @@ describe('useCutoutRegeneration declaration order', () => {
     )
   })
 
+  it('starts the first upload boolean immediately without debounce', () => {
+    const source = readFileSync(hookSourcePath, 'utf8')
+    assert.ok(
+      source.includes("if (trigger === 'upload-init-complete')"),
+      'expected upload-init-complete branch in scheduleBackgroundExactGeneration',
+    )
+    assert.ok(
+      source.includes('`${caller}:immediate`'),
+      'expected immediate worker start for first upload schedule',
+    )
+  })
+
+  it('does not reset upload init state on first session adoption', () => {
+    const source = readFileSync(hookSourcePath, 'utf8')
+    assert.ok(
+      source.includes('if (previousSession === 0)'),
+      'expected first session adoption guard',
+    )
+    assert.ok(
+      source.includes('uploadInitCompletedRef.current = false'),
+      'expected upload init reset only for replacement uploads',
+    )
+  })
+
   it('dedupes same-fingerprint exact jobs before starting workers', () => {
     const source = readFileSync(hookSourcePath, 'utf8')
     assert.ok(

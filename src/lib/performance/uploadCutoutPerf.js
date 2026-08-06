@@ -14,6 +14,7 @@ const marks = new Map()
 /** @type {Record<string, unknown>} */
 const uploadSession = {
   id: null,
+  uploadOperationId: null,
   booleanRequestCount: 0,
   supersededRequestCount: 0,
   initialBooleanStarted: false,
@@ -39,6 +40,7 @@ const uploadSession = {
 
 function resetUploadSessionState() {
   uploadSession.id = null
+  uploadSession.uploadOperationId = null
   uploadSession.booleanRequestCount = 0
   uploadSession.supersededRequestCount = 0
   uploadSession.initialBooleanStarted = false
@@ -183,6 +185,7 @@ function logBooleanRequestCorrelation(entry) {
   console.info('[boolean-request-correlation]', {
     requestId: entry.requestId,
     uploadId: entry.uploadId ?? uploadSession.id,
+    uploadOperationId: entry.uploadOperationId ?? uploadSession.uploadOperationId,
     sourceTrigger: entry.sourceTrigger,
     fingerprint: entry.fingerprint,
     scheduleAttemptId: entry.scheduleAttemptId ?? null,
@@ -193,12 +196,13 @@ function logBooleanRequestCorrelation(entry) {
   })
 }
 
-export function beginUploadPerfSession(sessionId) {
+export function beginUploadPerfSession(sessionId, uploadOperationId = null) {
   if (!isPerfEnabled()) {
     return
   }
   resetUploadSessionState()
   uploadSession.id = sessionId
+  uploadSession.uploadOperationId = uploadOperationId
   marks.clear()
   perfMark('upload.session.start')
 }
@@ -314,6 +318,14 @@ export function getUploadPerfSessionId() {
   return uploadSession.id
 }
 
+export function getUploadOperationId() {
+  return uploadSession.uploadOperationId
+}
+
+export function hasInitialBooleanWorkerStarted() {
+  return uploadSession.initialBooleanStarted
+}
+
 export function tryClaimUploadInitSchedule() {
   if (!isPerfEnabled()) {
     return true
@@ -374,6 +386,7 @@ export function recordBooleanCacheReplay({
   logBooleanRequestCorrelation({
     requestId,
     uploadId: uploadSession.id,
+    uploadOperationId: uploadSession.uploadOperationId,
     sourceTrigger: trigger,
     fingerprint,
     scheduleAttemptId,
@@ -413,6 +426,7 @@ export function recordBooleanRequestStarted({
     logBooleanRequestCorrelation({
       requestId,
       uploadId: uploadSession.id,
+      uploadOperationId: uploadSession.uploadOperationId,
       sourceTrigger: trigger,
       fingerprint,
       scheduleAttemptId,
@@ -463,6 +477,7 @@ export function recordBooleanRequestStarted({
   logBooleanRequestCorrelation({
     requestId,
     uploadId: uploadSession.id,
+    uploadOperationId: uploadSession.uploadOperationId,
     sourceTrigger: trigger,
     fingerprint,
     scheduleAttemptId,
@@ -550,6 +565,7 @@ export function logInitialBooleanSummary() {
   ).length
   console.info('[initial-boolean-summary]', {
     uploadId: uploadSession.id,
+    uploadOperationId: uploadSession.uploadOperationId,
     scheduleAttempts: uploadSession.initialScheduleAttempts,
     acceptedRequests,
     deduplicatedAttempts: uploadSession.deduplicatedScheduleAttempts,

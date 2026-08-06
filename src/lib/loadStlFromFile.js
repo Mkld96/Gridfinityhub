@@ -1,6 +1,11 @@
 import { STLLoader } from 'three/addons/loaders/STLLoader.js'
 import { prepareLoadedGeometry } from './prepareLoadedGeometry.js'
 import {
+  beginInitialUploadTimeline,
+  createUploadOperationId,
+  logInitialUploadTimelineEvent,
+} from './booleanCutout/initialUploadTimelineDiagnostics.js'
+import {
   beginUploadPerfSession,
   logMeshCounts,
   perfMark,
@@ -20,7 +25,9 @@ export function loadStlFromFile(file) {
       return
     }
 
-    beginUploadPerfSession(file.name)
+    const uploadOperationId = createUploadOperationId()
+    beginInitialUploadTimeline({ uploadOperationId, fileName: file.name })
+    beginUploadPerfSession(file.name, uploadOperationId)
     perfMark('upload.file.selected')
 
     const reader = new FileReader()
@@ -45,11 +52,18 @@ export function loadStlFromFile(file) {
           finalTriangles: null,
         })
 
+        logInitialUploadTimelineEvent({
+          event: 'parse-complete',
+          fileName: file.name,
+          geometryReady: Boolean(geometry),
+        })
+
         resolve({
           geometry,
           objectUrl,
           fileName: file.name,
           sourceArrayBuffer: reader.result,
+          uploadOperationId,
         })
       } catch (error) {
         URL.revokeObjectURL(objectUrl)

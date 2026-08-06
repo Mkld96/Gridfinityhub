@@ -65,7 +65,7 @@ import {
   setPendingRotationOperation,
 } from './lib/booleanCutout/rotationBooleanDiagnostics.js'
 import { GeometryMode } from './lib/booleanCutout/geometryMode.js'
-import { perfMark } from './lib/performance/uploadCutoutPerf.js'
+import { perfMark, getUploadOperationId } from './lib/performance/uploadCutoutPerf.js'
 import {
   beginUploadBooleanReadiness,
   createUploadBooleanReadiness,
@@ -73,6 +73,11 @@ import {
   markUploadSettingsMerged,
 } from './lib/booleanCutout/uploadBooleanReadiness.js'
 import { finalizeUploadedCutoutObject } from './lib/cutoutObjects/finalizeUploadedCutoutObject.js'
+import {
+  logInitialUploadTimelineEvent,
+  recordInitialUploadReadiness,
+  recordInitialUploadLayoutEffectCleanup,
+} from './lib/booleanCutout/initialUploadTimelineDiagnostics.js'
 import { recordAppRender } from './lib/performance/editorRenderPerf.js'
 import {
   computeObjectBinPlacement,
@@ -159,6 +164,7 @@ function App() {
   const isInitializingUploadRef = useRef(false)
   const uploadBooleanReadinessRef = useRef(createUploadBooleanReadiness())
   const uploadEntryPointRef = useRef(null)
+  const activeUploadOperationIdRef = useRef(null)
   const historyCutoutSyncRef = useRef({ revision: 0, direction: null })
   const centerModelRegenerationRef = useRef(null)
   const pendingCenterOperationRef = useRef(null)
@@ -326,6 +332,7 @@ function App() {
         })
 
       uploadEntryPointRef.current = entryPoint
+      activeUploadOperationIdRef.current = loadResult.uploadOperationId ?? null
 
       beginUploadBooleanReadiness(uploadBooleanReadinessRef.current, {
         cutoutObjectsPresent: true,
@@ -340,6 +347,16 @@ function App() {
         sharedBinPlacementReady: readiness.placementReady,
         uploadInitCompleted: false,
         fingerprintExists: false,
+      })
+      recordInitialUploadReadiness('gridfinity-settings', { settingsReady: true })
+      logInitialUploadTimelineEvent({
+        event: 'settings-ready',
+        objectId: object.id,
+        assetId: object.assetId,
+        settingsReady: true,
+        geometryReady: readiness.geometryReady,
+        orientationReady: readiness.orientationReady,
+        placementReady: readiness.placementReady,
       })
 
       isInitializingUploadRef.current = true
@@ -608,9 +625,16 @@ function App() {
 
     const session = uploadBooleanReadinessRef.current.session
     const entryPoint = uploadEntryPointRef.current
+    const capturedOperationId = activeUploadOperationIdRef.current
     const frameId = requestAnimationFrame(() => {
       const completeLayoutAndUploadInit = () => {
         if (uploadBooleanReadinessRef.current.session !== session) {
+          return
+        }
+        if (
+          capturedOperationId != null &&
+          getUploadOperationId() !== capturedOperationId
+        ) {
           return
         }
 
@@ -642,6 +666,13 @@ function App() {
           uploadBooleanReadinessRef.current,
           buildUploadReadinessExtras(),
         )
+        logInitialUploadTimelineEvent({
+          event: 'placement-final',
+          objectId: cutoutObjectsRef.current[0]?.id ?? null,
+          assetId: cutoutObjectsRef.current[0]?.assetId ?? null,
+          placementReady: true,
+          settingsReady: true,
+        })
         completeUploadInitialization()
       }
 
@@ -653,7 +684,14 @@ function App() {
       completeLayoutAndUploadInit()
     })
 
-    return () => cancelAnimationFrame(frameId)
+    return () => {
+      cancelAnimationFrame(frameId)
+      recordInitialUploadLayoutEffectCleanup({
+        capturedSession: session,
+        capturedOperationId,
+        terminal: false,
+      })
+    }
   }, [
     cutoutObjects.length,
     sharedBinPlacement,

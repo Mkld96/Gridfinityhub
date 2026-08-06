@@ -4,6 +4,7 @@ import { resolveModelPlacement } from '../modelOrientation/resolveModelPlacement
 import {
   getInitialPhase,
   getUploadPerfSessionId,
+  getUploadOperationId,
 } from '../performance/uploadCutoutPerf.js'
 import {
   computeCutoutOverlapSummary,
@@ -52,6 +53,7 @@ export function logInitialUploadRegression({
     viewRevision: object?.viewRevision ?? 0,
     fingerprint,
     uploadSessionId: getUploadPerfSessionId(),
+    uploadOperationId: getUploadOperationId(),
     initialPhase: getInitialPhase(),
     sourceGeometryReady,
     orientationReady: Boolean(rotation),

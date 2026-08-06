@@ -8,6 +8,9 @@ import {
 import { assertManifoldValid } from '../lib/gridfinity/blankBody/manifoldBox.js'
 import { buildBlankBodyCacheKey } from '../lib/booleanCutout/blankBodyCacheKey.js'
 import { inspectBooleanSubtraction } from '../lib/booleanCutout/booleanSubtractionInspection.js'
+import {
+  logBooleanWorkerStage,
+} from '../lib/booleanCutout/booleanJobDiagnostics.js'
 
 const PERF_VERBOSE =
   import.meta.env.DEV === true &&
@@ -268,16 +271,30 @@ function runBlankOnlyBuild(wasm, { block }, jobId) {
   }
 }
 
+function emitWorkerStage(trace, stage, { success = true, error = null } = {}) {
+  logBooleanWorkerStage({
+    requestId: trace?.requestId ?? null,
+    stage,
+    success,
+    errorName: error?.name ?? null,
+    errorMessage: error?.message ?? null,
+  })
+}
+
 function runBooleanCutout(
   wasm,
   { block, cutters, cutter, skipNonIntersectingCutters = false },
   jobId,
+  trace = null,
 ) {
   const cutterList = cutters ?? (cutter ? [cutter] : [])
   let blockManifold = null
   let cutterManifold = null
   let resultManifold = null
+  let intersectionManifold = null
   let blankDiagnostics = null
+  /** @type {string} */
+  let lastCompletedStage = 'job-received'
   const timings = {
     blankBuildMs: 0,
     blankManifoldFromCacheMs: 0,
@@ -292,19 +309,23 @@ function runBooleanCutout(
 
   try {
     if (activeJobId != null && activeJobId !== jobId) {
-      return { cancelled: true }
+      return { cancelled: true, lastCompletedStage }
     }
 
+    emitWorkerStage(trace, 'blank-build-start')
     const blankBuild = getOrBuildBlankManifold(wasm, block, timings)
     blockManifold = blankBuild.manifold
     blankDiagnostics = blankBuild.diagnostics
+    lastCompletedStage = 'blank-build-complete'
+    emitWorkerStage(trace, 'blank-build-complete')
 
     perfVerboseLog('[boolean blank]', blankDiagnostics)
 
     if (activeJobId != null && activeJobId !== jobId) {
-      return { cancelled: true }
+      return { cancelled: true, lastCompletedStage }
     }
 
+    emitWorkerStage(trace, 'cutter-build-start')
     const unionT0 = nowMs()
     const unionResult = createCombinedCutterManifold(
       wasm,
@@ -315,6 +336,8 @@ function runBooleanCutout(
         : {},
     )
     timings.cutterUnionMs = nowMs() - unionT0
+    lastCompletedStage = 'cutter-build-complete'
+    emitWorkerStage(trace, 'cutter-build-complete')
 
     const nonIntersectingCutters = skipNonIntersectingCutters
       ? unionResult.nonIntersecting
@@ -328,6 +351,8 @@ function runBooleanCutout(
       const outMesh = blockManifold.getMesh()
       const mesh = copyMesh(outMesh)
       timings.extractMs = nowMs() - extractT0
+      lastCompletedStage = 'mesh-extraction-complete'
+      emitWorkerStage(trace, 'mesh-extraction-complete')
 
       return {
         mesh,
@@ -337,12 +362,34 @@ function runBooleanCutout(
           renderedResultMeshes: 1,
         },
         timings,
+        lastCompletedStage,
       }
     }
 
+    emitWorkerStage(trace, 'intersection-start')
+    try {
+      intersectionManifold = blockManifold.intersect(cutterManifold)
+      lastCompletedStage = 'intersection-complete'
+      emitWorkerStage(trace, 'intersection-complete')
+    } catch (error) {
+      emitWorkerStage(trace, 'intersection-complete', { success: false, error })
+      throw error
+    } finally {
+      intersectionManifold?.delete?.()
+      intersectionManifold = null
+    }
+
+    emitWorkerStage(trace, 'subtraction-start')
     const subtractT0 = nowMs()
-    resultManifold = blockManifold.subtract(cutterManifold)
-    timings.subtractMs = nowMs() - subtractT0
+    try {
+      resultManifold = blockManifold.subtract(cutterManifold)
+      timings.subtractMs = nowMs() - subtractT0
+      lastCompletedStage = 'subtraction-complete'
+      emitWorkerStage(trace, 'subtraction-complete')
+    } catch (error) {
+      emitWorkerStage(trace, 'subtraction-complete', { success: false, error })
+      throw error
+    }
 
     const subtractionInspection = inspectBooleanSubtraction(
       blockManifold,
@@ -365,6 +412,8 @@ function runBooleanCutout(
     const outMesh = resultManifold.getMesh()
     const mesh = copyMesh(outMesh)
     timings.extractMs = nowMs() - extractT0
+    lastCompletedStage = 'mesh-extraction-complete'
+    emitWorkerStage(trace, 'mesh-extraction-complete')
 
     perfVerboseLog('[boolean result]', {
       ...blankDiagnostics,
@@ -385,8 +434,15 @@ function runBooleanCutout(
       },
       subtractionInspection,
       timings,
+      lastCompletedStage,
     }
+  } catch (error) {
+    if (!error.workerStage) {
+      error.workerStage = lastCompletedStage
+    }
+    throw error
   } finally {
+    intersectionManifold?.delete?.()
     blockManifold?.delete?.()
     cutterManifold?.delete?.()
     resultManifold?.delete?.()
@@ -401,10 +457,17 @@ self.onmessage = async (event) => {
     cutter,
     mode,
     skipNonIntersectingCutters = false,
+    trace = null,
   } = event.data ?? {}
   const cutterList = cutters ?? (cutter ? [cutter] : [])
   activeJobId = id
   const totalT0 = nowMs()
+  /** @type {string} */
+  let lastCompletedStage = 'job-received'
+
+  if (mode !== 'blank-only') {
+    emitWorkerStage(trace, 'job-received')
+  }
 
   try {
     const wasmInitT0 = nowMs()
@@ -416,6 +479,11 @@ self.onmessage = async (event) => {
       return
     }
 
+    if (mode !== 'blank-only') {
+      lastCompletedStage = 'wasm-ready'
+      emitWorkerStage(trace, 'wasm-ready')
+    }
+
     const result =
       mode === 'blank-only'
         ? runBlankOnlyBuild(wasm, { block }, id)
@@ -423,6 +491,7 @@ self.onmessage = async (event) => {
             wasm,
             { block, cutters: cutterList, skipNonIntersectingCutters },
             id,
+            trace,
           )
 
     if (result.cancelled) {
@@ -431,10 +500,18 @@ self.onmessage = async (event) => {
     }
 
     const { mesh, blankDiagnostics, subtractionInspection, timings } = result
+    if (result.lastCompletedStage) {
+      lastCompletedStage = result.lastCompletedStage
+    }
     const workerTimings = {
       wasmInitMs,
       ...timings,
       totalWorkerMs: nowMs() - totalT0,
+    }
+
+    if (mode !== 'blank-only') {
+      lastCompletedStage = 'response-posted'
+      emitWorkerStage(trace, 'response-posted')
     }
 
     self.postMessage(
@@ -460,6 +537,7 @@ self.onmessage = async (event) => {
       failure: {
         message: error.message,
         code: error.code ?? error.name,
+        stage: error.workerStage ?? lastCompletedStage,
         diagnostics: error.diagnostics ?? cutterList[0]?.diagnostics,
         repairReport:
           error.repairReport ?? cutterList[0]?.diagnostics?.repairReport ?? null,

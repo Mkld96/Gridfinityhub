@@ -125,6 +125,9 @@ export function useGridfinityBlank({
           return
         }
         if (isBlankGenerationCancelledError(error)) {
+          if (requestId === requestIdRef.current) {
+            setIsUpdatingBlank(false)
+          }
           return
         }
         console.error('[gridfinity-blank]', error)

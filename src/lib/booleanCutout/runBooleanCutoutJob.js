@@ -3,13 +3,14 @@ import { buildGridfinityBlankBodyParams } from '../gridfinity/blankBody/buildGri
 import { buildBlankDevJobOverrides } from '../gridfinity/blankBody/resolveBlankDevOptions.js'
 import { buildBlankBodyCacheKey } from './blankBodyCacheKey.js'
 import { buildCuttersForCutoutObjects } from './buildCutterTriangleMesh.js'
-import { computeSharedBinPlacement } from '../cutoutObjects/combinedObjectBounds.js'
+import { computeSharedBinPlacement, computeObjectBinPlacement } from '../cutoutObjects/combinedObjectBounds.js'
 import { getEnabledCutoutObjects } from '../cutoutObjects/cutoutObjectState.js'
 import {
   cancelActiveBooleanCutout,
   generateBooleanCutout,
   isBooleanCutoutCancelledError,
 } from './generateBooleanCutout.js'
+import { logBooleanJobFailed } from './booleanJobDiagnostics.js'
 import {
   logMainThreadPrepStages,
   logMeshCounts,
@@ -53,7 +54,11 @@ export function buildBooleanCutoutJobInput({
   }
 
   const cutterT0 = performance.now()
-  const cutters = buildCuttersForCutoutObjects(enabledObjects, previewForPlacement)
+  const cutters = buildCuttersForCutoutObjects(
+    enabledObjects,
+    previewForPlacement,
+    sharedPlacement,
+  )
   const cutterMs = performance.now() - cutterT0
 
   const blockT0 = performance.now()
@@ -84,8 +89,22 @@ export function buildBooleanCutoutJobInput({
 }
 
 export async function runBooleanCutoutJob(params) {
+  const { trace = null, ...jobParams } = params
   perfMark('upload.cutout.prep.start')
-  const input = buildBooleanCutoutJobInput(params)
+  let input = null
+  try {
+    input = buildBooleanCutoutJobInput(jobParams)
+  } catch (error) {
+    logBooleanJobFailed({
+      requestId: trace?.requestId ?? null,
+      trigger: trace?.trigger ?? null,
+      stage: 'main-thread-prep',
+      error,
+      blankCacheKey: trace?.blankCacheKey ?? null,
+      objectId: trace?.objectId ?? null,
+    })
+    throw error
+  }
   perfMark('upload.cutout.prep.end')
   perfMeasure(
     'upload.cutout.main-thread-prep',
@@ -93,9 +112,18 @@ export async function runBooleanCutoutJob(params) {
     'upload.cutout.prep.end',
   )
 
+  const blankCacheKey =
+    trace?.blankCacheKey ?? buildBlankBodyCacheKey(input.block)
+
   try {
     const { authoritativeGeometry, renderGeometry, blankDiagnostics, subtractionInspection } =
-      await generateBooleanCutout(input)
+      await generateBooleanCutout({
+        ...input,
+        trace: {
+          ...trace,
+          blankCacheKey,
+        },
+      })
 
     const renderIndex = renderGeometry.getIndex()
     const renderPosition = renderGeometry.getAttribute('position')
