@@ -204,7 +204,9 @@ export default function EditorBinRenderPolicyDiagnostics({
         previous != null &&
         (previous === 'expected-initial-loading' ||
           previous === 'single-blank-visible' ||
+          previous === 'single-retained-exact-visible' ||
           transitionLabel === 'single-blank-visible' ||
+          transitionLabel === 'single-retained-exact-visible' ||
           transitionLabel === 'single-exact-visible')
       ) {
         console.info('[editor-bin-transition]', {

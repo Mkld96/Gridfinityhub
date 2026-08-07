@@ -7,9 +7,14 @@ import {
 } from '../lib/gridfinity/blankBody/meshMeshSummary.js'
 import { assertManifoldValid } from '../lib/gridfinity/blankBody/manifoldBox.js'
 import { buildBlankBodyCacheKey } from '../lib/booleanCutout/blankBodyCacheKey.js'
-import { inspectBooleanSubtraction } from '../lib/booleanCutout/booleanSubtractionInspection.js'
+import {
+  inspectBooleanSubtraction,
+  inspectBlankOnlySubtraction,
+  serializeSubtractionInspection,
+} from '../lib/booleanCutout/booleanSubtractionInspection.js'
 import {
   logBooleanWorkerStage,
+  logBooleanWorkerResponseOutgoing,
 } from '../lib/booleanCutout/booleanJobDiagnostics.js'
 
 const PERF_VERBOSE =
@@ -361,6 +366,10 @@ function runBooleanCutout(
           nonIntersectingCutters,
           renderedResultMeshes: 1,
         },
+        subtractionInspection: serializeSubtractionInspection(
+          inspectBlankOnlySubtraction(blockManifold),
+          trace?.requestId ?? null,
+        ),
         timings,
         lastCompletedStage,
       }
@@ -391,10 +400,13 @@ function runBooleanCutout(
       throw error
     }
 
-    const subtractionInspection = inspectBooleanSubtraction(
-      blockManifold,
-      cutterManifold,
-      resultManifold,
+    const subtractionInspection = serializeSubtractionInspection(
+      inspectBooleanSubtraction(
+        blockManifold,
+        cutterManifold,
+        resultManifold,
+      ),
+      trace?.requestId ?? null,
     )
 
     if (resultManifold.isEmpty()) {
@@ -461,6 +473,7 @@ self.onmessage = async (event) => {
   } = event.data ?? {}
   const cutterList = cutters ?? (cutter ? [cutter] : [])
   activeJobId = id
+  const jobKind = mode === 'blank-only' ? 'blank-only' : 'cutout'
   const totalT0 = nowMs()
   /** @type {string} */
   let lastCompletedStage = 'job-received'
@@ -475,7 +488,7 @@ self.onmessage = async (event) => {
     const wasmInitMs = nowMs() - wasmInitT0
 
     if (activeJobId !== id) {
-      self.postMessage({ id, cancelled: true })
+      self.postMessage({ id, jobKind, cancelled: true })
       return
     }
 
@@ -495,7 +508,7 @@ self.onmessage = async (event) => {
           )
 
     if (result.cancelled) {
-      self.postMessage({ id, cancelled: true })
+      self.postMessage({ id, jobKind, cancelled: true })
       return
     }
 
@@ -514,25 +527,36 @@ self.onmessage = async (event) => {
       emitWorkerStage(trace, 'response-posted')
     }
 
-    self.postMessage(
-      {
-        id,
-        ok: true,
-        mesh,
-        blankDiagnostics,
-        subtractionInspection,
-        workerTimings,
-      },
-      [mesh.vertProperties.buffer, mesh.triVerts.buffer],
-    )
+    const response = {
+      id,
+      jobKind,
+      ok: true,
+      mesh,
+      blankDiagnostics,
+      subtractionInspection,
+      workerTimings,
+    }
+
+    logBooleanWorkerResponseOutgoing({
+      requestId: trace?.requestId ?? null,
+      jobKind,
+      hasSubtractionInspection: Boolean(subtractionInspection),
+      subtractionInspectionKeys: subtractionInspection
+        ? Object.keys(subtractionInspection)
+        : [],
+      responseKeys: Object.keys(response),
+    })
+
+    self.postMessage(response, [mesh.vertProperties.buffer, mesh.triVerts.buffer])
   } catch (error) {
     if (activeJobId !== id) {
-      self.postMessage({ id, cancelled: true })
+      self.postMessage({ id, jobKind, cancelled: true })
       return
     }
 
     self.postMessage({
       id,
+      jobKind,
       ok: false,
       failure: {
         message: error.message,

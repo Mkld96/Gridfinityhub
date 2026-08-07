@@ -276,8 +276,10 @@ function Scene3D({
             <EditorBinMesh
               enabledObjectCount={enabledObjectCount}
               blankGeometry={blankRenderGeometry}
-              exactGeometry={exactResultIsCurrent ? booleanCutoutRenderGeometry : null}
+              exactGeometry={booleanCutoutRenderGeometry}
               exactResultIsCurrent={exactResultIsCurrent}
+              exactResultStale={isCutoutStale}
+              isGenerating={geometryMode === GeometryMode.GENERATING_EXACT}
               isUpdatingBlank={isUpdatingBlank}
               useInstantCutoutMask={shouldMountInstantCutoutsActive}
             />

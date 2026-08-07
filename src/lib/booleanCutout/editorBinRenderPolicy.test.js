@@ -48,7 +48,7 @@ describe('editorBinRenderPolicy', () => {
     )
   })
 
-  it('falls back to single blank when exact geometry exists but is stale', () => {
+  it('uses retained exact while a stale exact result regenerates', () => {
     const report = buildEditorBinRenderPolicyReport({
       enabledObjectCount: 1,
       exactResultGeometry: EXACT,
@@ -59,11 +59,14 @@ describe('editorBinRenderPolicy', () => {
       isGenerating: true,
     })
 
-    assert.equal(report.selectedRenderSource, 'single-blank')
-    assert.equal(report.exactResultVisible, false)
+    assert.equal(report.selectedRenderSource, 'single-retained-exact')
+    assert.equal(report.exactResultVisible, true)
     assert.equal(report.exactResultStatus, 'stale')
     assert.equal(report.exactResultValid, false)
     assert.equal(report.exactResultIsCurrent, false)
+    assert.equal(report.retainedGeometryExists, true)
+    assert.equal(report.retainedFingerprint, 'fp-old')
+    assert.equal(report.currentFingerprint, 'fp-new')
   })
 
   it('does not mark a missing exact result as stale', () => {
@@ -126,7 +129,19 @@ describe('editorBinRenderPolicy', () => {
     assert.equal(isUsableBinGeometry(retained), true)
   })
 
-  it('does not reuse retained exact geometry when switching to blank', () => {
+  it('keeps retained exact geometry visible for the retained render source', () => {
+    const retained = resolveActiveBinGeometry({
+      selectedRenderSource: 'single-retained-exact',
+      exactResultGeometry: EXACT,
+      blankGeometry: BLANK,
+      retainedGeometry: null,
+      retainedRenderSource: null,
+    })
+
+    assert.equal(retained, EXACT)
+  })
+
+  it('does not reuse retained exact geometry when switching to blank without exact', () => {
     const retained = resolveActiveBinGeometry({
       selectedRenderSource: 'single-blank',
       exactResultGeometry: null,
@@ -251,6 +266,22 @@ describe('editorBinRenderPolicy', () => {
         selectedRenderSource: 'single-blank',
         exactResultStatus: 'pending',
         blankGeometryExists: true,
+        blankRequestPending: false,
+        visibleBinCount: 1,
+      }),
+      EditorBinPolicyState.VALID_VISIBLE_BIN,
+    )
+  })
+
+  it('reports valid visible bin while retained exact is shown during regeneration', () => {
+    assert.equal(
+      classifyEditorBinPolicyState({
+        enabledObjectCount: 1,
+        selectedRenderSource: 'single-retained-exact',
+        exactResultStatus: 'stale',
+        exactResultExists: true,
+        blankGeometryExists: true,
+        retainedGeometryExists: true,
         blankRequestPending: false,
         visibleBinCount: 1,
       }),

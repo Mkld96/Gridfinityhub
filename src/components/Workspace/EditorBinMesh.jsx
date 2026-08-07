@@ -27,7 +27,7 @@ const EMPTY_GEOMETRY = new THREE.BufferGeometry()
 function noopRaycast() {}
 
 function resolveMeshName(renderSource) {
-  return renderSource === 'single-exact'
+  return renderSource === 'single-exact' || renderSource === 'single-retained-exact'
     ? 'boolean-cutout-result'
     : 'gridfinity-blank'
 }
@@ -85,6 +85,8 @@ function EditorBinMesh({
   blankGeometry = null,
   exactGeometry = null,
   exactResultIsCurrent = false,
+  exactResultStale = false,
+  isGenerating = false,
   isUpdatingBlank = false,
   useInstantCutoutMask = false,
 }) {
@@ -100,8 +102,16 @@ function EditorBinMesh({
         enabledObjectCount,
         exactResultGeometry: exactGeometry,
         exactResultIsCurrent,
+        exactResultStale,
+        isGenerating,
       }),
-    [enabledObjectCount, exactGeometry, exactResultIsCurrent],
+    [
+      enabledObjectCount,
+      exactGeometry,
+      exactResultIsCurrent,
+      exactResultStale,
+      isGenerating,
+    ],
   )
 
   const activeBinGeometry = useMemo(
@@ -239,7 +249,8 @@ function EditorBinMesh({
         userData={{ binRenderSource: selectedRenderSource }}
         raycast={noopRaycast}
         renderOrder={
-          selectedRenderSource === 'single-exact'
+          selectedRenderSource === 'single-exact' ||
+          selectedRenderSource === 'single-retained-exact'
             ? INSTANT_CUTOUT_RENDER_ORDER.EXACT
             : INSTANT_CUTOUT_RENDER_ORDER.BLANK
         }

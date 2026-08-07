@@ -831,9 +831,12 @@ export function getEditorBinRenderPolicySnapshot({
   })
 
   const retainedGeometryExists =
-    !policyReport.blankGeometryExists &&
-    !policyReport.exactResultExists &&
-    Boolean(policyReport.editorBinGeometryUsable)
+    policyReport.retainedGeometryExists === true ||
+    policyReport.selectedRenderSource === 'single-retained-exact' ||
+    (Boolean(policyReport.editorBinGeometryUsable) &&
+      !policyReport.blankGeometryExists &&
+      !policyReport.exactResultIsCurrent &&
+      policyReport.exactResultExists)
 
   const policyState = classifyEditorBinPolicyState({
     enabledObjectCount,

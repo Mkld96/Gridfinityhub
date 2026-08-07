@@ -661,14 +661,6 @@ export function useCutoutRegeneration({
     if (!current || !stored || stored === current) {
       return
     }
-    if (!renderGeometryRef.current && !booleanCutoutRenderGeometry) {
-      return
-    }
-    renderGeometryRef.current = null
-    setBooleanCutoutRenderGeometry(null)
-    setGeometryMode((mode) =>
-      mode === GeometryMode.GENERATING_EXACT ? mode : GeometryMode.INTERACTIVE,
-    )
     const centerContext = centerModelRegenerationRef?.current
     if (centerContext?.centerOperationId && centerContext.fingerprint === current) {
       traceCenterModelRenderPolicyIfNeeded({
@@ -676,9 +668,9 @@ export function useCutoutRegeneration({
         exactResultExists: Boolean(authoritativeRef.current),
         exactResultValid: false,
         exactResultFingerprint: stored,
-        showExactInEditor: false,
+        showExactInEditor: Boolean(booleanCutoutRenderGeometry),
         enabledCount: getEnabledCutoutObjects(cutoutObjectsRef.current).length,
-        geometryMode: GeometryMode.INTERACTIVE,
+        geometryMode: GeometryMode.GENERATING_EXACT,
       })
     }
   }, [
@@ -869,10 +861,8 @@ export function useCutoutRegeneration({
         return false
       }
 
-      disposeBooleanCutoutGeometryPair({
-        authoritativeGeometry: authoritativeRef.current,
-        renderGeometry: renderGeometryRef.current,
-      })
+      const previousAuthoritative = authoritativeRef.current
+      const previousRender = renderGeometryRef.current
 
       authoritativeRef.current = result.authoritativeGeometry
       storedFingerprintRef.current = fingerprint
@@ -910,6 +900,24 @@ export function useCutoutRegeneration({
         setGeometryMode(
           enabledCount >= 2 ? GeometryMode.INTERACTIVE : GeometryMode.EXACT_READY,
         )
+      }
+
+      if (
+        previousAuthoritative &&
+        previousAuthoritative !== result.authoritativeGeometry
+      ) {
+        disposeBooleanCutoutGeometryPair({
+          authoritativeGeometry: previousAuthoritative,
+        })
+      }
+      if (
+        previousRender &&
+        previousRender !== result.renderGeometry &&
+        previousRender !== renderGeometryRef.current
+      ) {
+        disposeBooleanCutoutGeometryPair({
+          renderGeometry: previousRender,
+        })
       }
 
       activeRequestIdRef.current = null

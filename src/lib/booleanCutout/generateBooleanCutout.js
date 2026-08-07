@@ -1,6 +1,7 @@
 import { createBooleanCutoutGeometryFromManifold } from './manifoldToThreeGeometry.js'
 import {
   logBooleanJobFailed,
+  logBooleanWorkerResponseIncoming,
 } from './booleanJobDiagnostics.js'
 import {
   isPerfVerbose,
@@ -11,8 +12,26 @@ import {
 } from '../performance/uploadCutoutPerf.js'
 
 let worker = null
-let jobId = 0
-let blankJobId = 0
+/** Shared counter so blank-only and cutout jobs never reuse the same worker id. */
+let workerJobId = 0
+
+/** @typedef {'blank-only' | 'cutout'} BooleanWorkerJobKind */
+
+/**
+ * @param {MessageEvent['data']} eventData
+ * @param {number} expectedId
+ * @param {BooleanWorkerJobKind} expectedJobKind
+ */
+export function matchesBooleanWorkerResponse(eventData, expectedId, expectedJobKind) {
+  return (
+    eventData?.id === expectedId &&
+    eventData?.jobKind === expectedJobKind
+  )
+}
+
+function allocateWorkerJobId() {
+  return (workerJobId += 1)
+}
 
 /** @type {{ id: number, reject: (error: Error) => void, cleanup: () => void } | null} */
 let activeJob = null
@@ -99,7 +118,8 @@ export function generateGridfinityBlankOnly({ block }) {
 
   return new Promise((resolve, reject) => {
     const currentWorker = getWorker()
-    const id = (blankJobId += 1)
+    const id = allocateWorkerJobId()
+    const jobKind = 'blank-only'
 
     const cleanup = () => {
       currentWorker.removeEventListener('message', onMessage)
@@ -110,9 +130,18 @@ export function generateGridfinityBlankOnly({ block }) {
     }
 
     const onMessage = (event) => {
-      if (event.data?.id !== id) {
+      if (!matchesBooleanWorkerResponse(event.data, id, jobKind)) {
         return
       }
+
+      logBooleanWorkerResponseIncoming({
+        requestId: null,
+        workerJobId: id,
+        expectedJobKind: jobKind,
+        hasSubtractionInspection: Boolean(event.data?.subtractionInspection),
+        responseKeys: Object.keys(event.data ?? {}),
+      })
+
       cleanup()
 
       if (event.data.cancelled) {
@@ -175,7 +204,8 @@ export function generateBooleanCutout({
 
   return new Promise((resolve, reject) => {
     const currentWorker = getWorker()
-    const id = (jobId += 1)
+    const id = allocateWorkerJobId()
+    const jobKind = 'cutout'
 
     const cleanup = () => {
       currentWorker.removeEventListener('message', onMessage)
@@ -186,9 +216,18 @@ export function generateBooleanCutout({
     }
 
     const onMessage = (event) => {
-      if (event.data?.id !== id) {
+      if (!matchesBooleanWorkerResponse(event.data, id, jobKind)) {
         return
       }
+
+      logBooleanWorkerResponseIncoming({
+        requestId: trace?.requestId ?? null,
+        workerJobId: id,
+        expectedJobKind: jobKind,
+        hasSubtractionInspection: Boolean(event.data?.subtractionInspection),
+        responseKeys: Object.keys(event.data ?? {}),
+      })
+
       cleanup()
 
       if (event.data.cancelled) {

@@ -12,6 +12,19 @@ function absVolume(mesh) {
   return Math.abs(computeMeshSignedVolumeMm3(mesh))
 }
 
+function readManifoldVolume(manifold, mesh, isEmpty) {
+  if (isEmpty) {
+    return 0
+  }
+  if (typeof manifold?.volume === 'function') {
+    const volume = manifold.volume()
+    if (Number.isFinite(volume)) {
+      return Math.abs(volume)
+    }
+  }
+  return absVolume(mesh)
+}
+
 function triangleCount(mesh) {
   const triVerts = mesh?.triVerts
   return triVerts?.length ? triVerts.length / 3 : 0
@@ -45,9 +58,9 @@ export function inspectBooleanSubtraction(blockManifold, cutterManifold, resultM
   const cutterEmpty = cutterManifold.isEmpty()
   const resultEmpty = resultManifold.isEmpty()
 
-  const blankVolume = blankEmpty ? 0 : absVolume(blankMesh)
-  const cutterVolume = cutterEmpty ? 0 : absVolume(cutterMesh)
-  const resultVolume = resultEmpty ? 0 : absVolume(resultMesh)
+  const blankVolume = readManifoldVolume(blockManifold, blankMesh, blankEmpty)
+  const cutterVolume = readManifoldVolume(cutterManifold, cutterMesh, cutterEmpty)
+  const resultVolume = readManifoldVolume(resultManifold, resultMesh, resultEmpty)
 
   const blankTriangleCount = triangleCount(blankMesh)
   const cutterTriangleCount = triangleCount(cutterMesh)
@@ -56,7 +69,9 @@ export function inspectBooleanSubtraction(blockManifold, cutterManifold, resultM
   const intersectionManifold = blockManifold.intersect(cutterManifold)
   const intersectionEmpty = intersectionManifold.isEmpty()
   const intersectionMesh = intersectionEmpty ? null : intersectionManifold.getMesh()
-  const intersectionVolume = intersectionEmpty ? 0 : absVolume(intersectionMesh)
+  const intersectionVolume = intersectionEmpty
+    ? 0
+    : readManifoldVolume(intersectionManifold, intersectionMesh, intersectionEmpty)
   const intersectionBounds = intersectionEmpty
     ? null
     : serializeBoundsPlain(computeTriangleMeshBounds(intersectionMesh))
@@ -89,6 +104,72 @@ export function inspectBooleanSubtraction(blockManifold, cutterManifold, resultM
     blankTriangleCount,
     cutterTriangleCount,
     resultTriangleCount,
+  }
+}
+
+/**
+ * Inspection when the worker returns the blank unchanged (no cutter manifold).
+ * @param {import('manifold-3d').Manifold} blockManifold
+ */
+export function inspectBlankOnlySubtraction(blockManifold) {
+  const blankMesh = blockManifold.getMesh()
+  const blankEmpty = blockManifold.isEmpty()
+  const blankVolume = readManifoldVolume(blockManifold, blankMesh, blankEmpty)
+  const blankTriangleCount = triangleCount(blankMesh)
+  const blankBounds = serializeBoundsPlain(computeTriangleMeshBounds(blankMesh))
+
+  return {
+    blankEmpty,
+    cutterEmpty: true,
+    resultEmpty: blankEmpty,
+    blankVolume,
+    cutterVolume: 0,
+    intersectionVolume: 0,
+    intersectionEmpty: true,
+    resultVolume: blankVolume,
+    removedVolume: 0,
+    subtractionChangedVolume: false,
+    subtractionChangedTriangles: false,
+    blankBounds,
+    cutterBounds: null,
+    intersectionBounds: null,
+    boundsOverlap: false,
+    blankTriangleCount,
+    cutterTriangleCount: 0,
+    resultTriangleCount: blankTriangleCount,
+  }
+}
+
+/**
+ * Plain object safe for worker postMessage and main-thread result handlers.
+ * @param {object | null | undefined} inspection
+ * @param {number | null | undefined} requestId
+ */
+export function serializeSubtractionInspection(inspection, requestId = null) {
+  if (!inspection) {
+    return null
+  }
+
+  return {
+    requestId: requestId ?? inspection.requestId ?? null,
+    blankVolume: inspection.blankVolume,
+    cutterVolume: inspection.cutterVolume,
+    intersectionVolume: inspection.intersectionVolume,
+    resultVolume: inspection.resultVolume,
+    removedVolume: inspection.removedVolume,
+    blankBounds: inspection.blankBounds ?? null,
+    cutterBounds: inspection.cutterBounds ?? null,
+    boundsOverlap: inspection.boundsOverlap ?? false,
+    blankTriangleCount: inspection.blankTriangleCount,
+    cutterTriangleCount: inspection.cutterTriangleCount,
+    resultTriangleCount: inspection.resultTriangleCount,
+    blankEmpty: inspection.blankEmpty ?? false,
+    cutterEmpty: inspection.cutterEmpty ?? false,
+    resultEmpty: inspection.resultEmpty ?? false,
+    intersectionEmpty: inspection.intersectionEmpty ?? true,
+    subtractionChangedVolume: inspection.subtractionChangedVolume ?? false,
+    subtractionChangedTriangles: inspection.subtractionChangedTriangles ?? false,
+    intersectionBounds: inspection.intersectionBounds ?? null,
   }
 }
 

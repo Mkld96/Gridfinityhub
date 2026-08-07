@@ -60,7 +60,8 @@ export function getEditorBinRenderSource({
   exactResultFingerprint = null,
   currentCutoutFingerprint = null,
   exactResultStale = false,
-}) {
+  isGenerating = false,
+} = {}) {
   if (enabledObjectCount >= 2) {
     return 'multi-blank'
   }
@@ -75,7 +76,16 @@ export function getEditorBinRenderSource({
             currentCutoutFingerprint,
             exactResultStale,
           })
-    return isCurrent ? 'single-exact' : 'single-blank'
+
+    if (isCurrent && isUsableBinGeometry(exactResultGeometry)) {
+      return 'single-exact'
+    }
+
+    if (isUsableBinGeometry(exactResultGeometry) && !isCurrent) {
+      return 'single-retained-exact'
+    }
+
+    return 'single-blank'
   }
 
   return 'none'
@@ -114,6 +124,9 @@ export function resolveActiveBinGeometry({
     case 'single-exact':
       preferred = exactResultGeometry
       break
+    case 'single-retained-exact':
+      preferred = exactResultGeometry ?? retainedGeometry
+      break
     case 'single-blank':
     case 'multi-blank':
       preferred = blankGeometry
@@ -127,10 +140,25 @@ export function resolveActiveBinGeometry({
   }
 
   if (
+    selectedRenderSource === 'single-retained-exact' &&
+    isUsableBinGeometry(retainedGeometry)
+  ) {
+    return retainedGeometry
+  }
+
+  if (
     isUsableBinGeometry(retainedGeometry) &&
     retainedRenderSource === selectedRenderSource
   ) {
     return retainedGeometry
+  }
+
+  if (isUsableBinGeometry(blankGeometry)) {
+    return blankGeometry
+  }
+
+  if (isUsableBinGeometry(exactResultGeometry)) {
+    return exactResultGeometry
   }
 
   return null
@@ -300,6 +328,9 @@ export function resolveEditorBinTransitionLabel({
     if (selectedRenderSource === 'single-exact') {
       return 'single-exact-visible'
     }
+    if (selectedRenderSource === 'single-retained-exact') {
+      return 'single-retained-exact-visible'
+    }
     if (
       selectedRenderSource === 'single-blank' ||
       selectedRenderSource === 'multi-blank'
@@ -381,7 +412,15 @@ export function buildEditorBinRenderPolicyReport({
     enabledObjectCount,
     exactResultGeometry,
     exactResultIsCurrent,
+    exactResultFingerprint,
+    currentCutoutFingerprint,
+    exactResultStale: isExactOutOfDate,
+    isGenerating,
   })
+  const retainedFromExactResult = selectedRenderSource === 'single-retained-exact'
+  const retainedGeometryUuid =
+    retainedFromExactResult && exactResultExists ? exactResultGeometry.uuid : null
+  const retainedFingerprint = retainedFromExactResult ? exactResultFingerprint : null
   const exactResultStatus = deriveExactResultStatus({
     enabledObjectCount,
     exactResultGeometry,
@@ -399,7 +438,14 @@ export function buildEditorBinRenderPolicyReport({
     exactResultValid,
     exactResultIsCurrent,
     exactResultStale: isExactOutOfDate,
-    exactResultVisible: selectedRenderSource === 'single-exact',
+    exactResultVisible:
+      selectedRenderSource === 'single-exact' ||
+      selectedRenderSource === 'single-retained-exact',
+    retainedFromExactResult,
+    retainedGeometryExists: retainedFromExactResult,
+    retainedGeometryUuid,
+    retainedFingerprint,
+    currentFingerprint: currentCutoutFingerprint,
     exactResultFingerprint,
     currentCutoutFingerprint,
     exactResultGeometryUuid: exactResultExists ? exactResultGeometry.uuid : null,
@@ -415,7 +461,7 @@ export function buildEditorBinRenderPolicyReport({
 
 export function classifyBinMeshSource(object) {
   const tagged = object?.userData?.binRenderSource
-  if (tagged === 'single-exact') {
+  if (tagged === 'single-exact' || tagged === 'single-retained-exact') {
     return 'exact-result'
   }
   if (tagged === 'single-blank' || tagged === 'multi-blank') {
