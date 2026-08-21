@@ -13,9 +13,46 @@ import {
   serializeSubtractionInspection,
 } from '../lib/booleanCutout/booleanSubtractionInspection.js'
 import {
+  extractStackTop,
   logBooleanWorkerStage,
   logBooleanWorkerResponseOutgoing,
 } from '../lib/booleanCutout/booleanJobDiagnostics.js'
+
+self.postMessage({
+  type: 'gridfinity-blank-worker-ready',
+})
+
+function postGridfinityBlankWorkerInternalError(error) {
+  self.postMessage({
+    type: 'gridfinity-blank-worker-internal-error',
+    error: {
+      name: error?.name ?? 'Error',
+      message: error?.message ?? String(error),
+      stack: error?.stack ?? null,
+    },
+  })
+}
+
+function logWorkerGlobalError(label, event) {
+  const error = event?.reason ?? event?.error ?? null
+  console.error(`[boolean-cutout-worker-${label}]`, {
+    message: event?.message ?? null,
+    filename: event?.filename ?? null,
+    lineno: typeof event?.lineno === 'number' ? event.lineno : null,
+    colno: typeof event?.colno === 'number' ? event.colno : null,
+    errorName: error?.name ?? null,
+    errorMessage: error?.message ?? null,
+    stackTop: error ? extractStackTop(error) : null,
+  })
+}
+
+self.addEventListener('error', (event) => {
+  logWorkerGlobalError('error', event)
+})
+
+self.addEventListener('unhandledrejection', (event) => {
+  logWorkerGlobalError('unhandledrejection', event)
+})
 
 const PERF_VERBOSE =
   import.meta.env.DEV === true &&
@@ -42,9 +79,11 @@ function nowMs() {
 async function getManifoldWasm() {
   if (!wasmPromise) {
     wasmPromise = (async () => {
+      self.postMessage({ type: 'gridfinity-blank-worker-wasm-start' })
       const t0 = nowMs()
       const wasm = await Module()
       wasm.setup()
+      self.postMessage({ type: 'gridfinity-blank-worker-wasm-ready' })
       return { wasm, initMs: nowMs() - t0 }
     })()
   }
@@ -462,6 +501,7 @@ function runBooleanCutout(
 }
 
 self.onmessage = async (event) => {
+  try {
   const {
     id,
     block,
@@ -549,6 +589,18 @@ self.onmessage = async (event) => {
 
     self.postMessage(response, [mesh.vertProperties.buffer, mesh.triVerts.buffer])
   } catch (error) {
+    postGridfinityBlankWorkerInternalError(error)
+
+    if (mode !== 'blank-only') {
+      self.postMessage({
+        type: 'prod-cutout-failed',
+        requestId: trace?.requestId ?? null,
+        stage: error.workerStage ?? lastCompletedStage,
+        errorName: error?.name ?? 'Error',
+        errorMessage: error?.message ?? String(error),
+      })
+    }
+
     if (activeJobId !== id) {
       self.postMessage({ id, jobKind, cancelled: true })
       return
@@ -572,5 +624,9 @@ self.onmessage = async (event) => {
     if (activeJobId === id) {
       activeJobId = null
     }
+  }
+  } catch (error) {
+    postGridfinityBlankWorkerInternalError(error)
+    throw error
   }
 }

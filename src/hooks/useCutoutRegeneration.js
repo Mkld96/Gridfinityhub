@@ -18,6 +18,7 @@ import {
   runBooleanCutoutJob,
   buildBooleanCutoutJobInput,
 } from '../lib/booleanCutout/runBooleanCutoutJob.js'
+import { logProdCutoutFailed } from '../lib/booleanCutout/prodCutoutDiagnostics.js'
 import { clearNormalizedCutterCacheForModel } from '../lib/booleanCutout/normalizedCutterCache.js'
 import { clearDisplayCutterGeometryForModel } from '../lib/booleanCutout/displayCutterGeometry.js'
 import { clearDisplayGeometryCacheForModel } from '../lib/modelOrientation/displayGeometryCache.js'
@@ -1155,6 +1156,11 @@ export function useCutoutRegeneration({
         jobInput = buildBooleanCutoutJobInput(jobParams)
         overlapSummary = computeCutoutOverlapSummary(jobInput)
       } catch (prepError) {
+        logProdCutoutFailed({
+          requestId,
+          stage: 'main-thread-prep',
+          error: prepError,
+        })
         logBooleanJobFailed({
           requestId,
           trigger,
@@ -1183,6 +1189,7 @@ export function useCutoutRegeneration({
       const jobTrace = {
         requestId,
         trigger,
+        fingerprint,
         blankCacheKey,
         objectId: primaryObject?.id ?? null,
       }
@@ -1503,6 +1510,11 @@ export function useCutoutRegeneration({
         }
 
         const failure = formatBooleanCutoutFailure(error, error.diagnostics)
+        logProdCutoutFailed({
+          requestId,
+          stage: error?.workerStage ?? 'main-thread-result-processing',
+          error,
+        })
         if (error?.objectName) {
           failure.primary = `Cutout failed for ${error.objectName}`
         }
@@ -1854,7 +1866,6 @@ export function useCutoutRegeneration({
         accurateBackgroundModel: accurateBackground,
         editorInteracting: isEditorInteracting(),
       })
-
       if (skipReason === 'no-enabled-objects') {
         syncLifecycleSnapshot({
           scheduleAttempted: true,

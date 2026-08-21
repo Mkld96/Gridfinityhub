@@ -65,7 +65,7 @@ import {
   setPendingRotationOperation,
 } from './lib/booleanCutout/rotationBooleanDiagnostics.js'
 import { GeometryMode } from './lib/booleanCutout/geometryMode.js'
-import { perfMark, getUploadOperationId } from './lib/performance/uploadCutoutPerf.js'
+import { perfMark } from './lib/performance/uploadCutoutPerf.js'
 import {
   beginUploadBooleanReadiness,
   createUploadBooleanReadiness,
@@ -633,7 +633,7 @@ function App() {
         }
         if (
           capturedOperationId != null &&
-          getUploadOperationId() !== capturedOperationId
+          activeUploadOperationIdRef.current !== capturedOperationId
         ) {
           return
         }

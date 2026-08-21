@@ -120,6 +120,46 @@ export function extractStackTop(error) {
 }
 
 /**
+ * @param {ErrorEvent | Event} event
+ * @returns {{
+ *   message: string | null,
+ *   filename: string | null,
+ *   lineno: number | null,
+ *   colno: number | null,
+ *   errorName: string | null,
+ *   errorMessage: string | null,
+ *   stackTop: string | null,
+ * }}
+ */
+export function formatWorkerErrorEvent(event) {
+  const error = event?.error ?? null
+  return {
+    message: event?.message ?? null,
+    filename: event?.filename ?? null,
+    lineno: typeof event?.lineno === 'number' ? event.lineno : null,
+    colno: typeof event?.colno === 'number' ? event.colno : null,
+    errorName: error?.name ?? null,
+    errorMessage: error?.message ?? null,
+    stackTop: error ? extractStackTop(error) : null,
+  }
+}
+
+/**
+ * @param {ErrorEvent | Event} event
+ * @param {string} label
+ */
+export function logWorkerRuntimeError(event, label) {
+  console.error(`[${label}]`, formatWorkerErrorEvent(event))
+}
+
+/**
+ * @param {ErrorEvent | Event} event
+ */
+export function logGridfinityBlankWorkerError(event) {
+  logWorkerRuntimeError(event, 'gridfinity-blank-worker-error')
+}
+
+/**
  * @param {object} payload
  * @param {number | null | undefined} payload.requestId
  * @param {string | null | undefined} payload.trigger

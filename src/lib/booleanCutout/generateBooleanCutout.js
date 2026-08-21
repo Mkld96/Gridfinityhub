@@ -1,8 +1,12 @@
 import { createBooleanCutoutGeometryFromManifold } from './manifoldToThreeGeometry.js'
+import gridfinityBlankWorkerUrl from '../../workers/booleanCutout.worker.js?worker&url'
 import {
+  formatWorkerErrorEvent,
   logBooleanJobFailed,
   logBooleanWorkerResponseIncoming,
+  logGridfinityBlankWorkerError,
 } from './booleanJobDiagnostics.js'
+import { logProdCutoutFailed } from './prodCutoutDiagnostics.js'
 import {
   isPerfVerbose,
   perfMark,
@@ -55,12 +59,78 @@ export class BlankGenerationCancelledError extends Error {
   }
 }
 
+function attachGridfinityBlankWorkerDiagnostics(currentWorker, resolvedWorkerUrl) {
+  console.info('[gridfinity-blank-worker-created]', {
+    workerUrl: resolvedWorkerUrl,
+    workerType: 'module',
+  })
+
+  currentWorker.onerror = (event) => {
+    console.error('[gridfinity-blank-worker-onerror]', {
+      message: event.message,
+      filename: event.filename,
+      lineno: event.lineno,
+      colno: event.colno,
+    })
+  }
+
+  currentWorker.onmessageerror = (event) => {
+    console.error('[gridfinity-blank-worker-messageerror]', {
+      data: event.data,
+    })
+  }
+
+  currentWorker.addEventListener('message', (event) => {
+    if (event.data?.type === 'gridfinity-blank-worker-ready') {
+      console.info('[gridfinity-blank-worker-ready]')
+      return
+    }
+    if (event.data?.type === 'gridfinity-blank-worker-wasm-start') {
+      console.info('[gridfinity-blank-worker-wasm-start]')
+      return
+    }
+    if (event.data?.type === 'gridfinity-blank-worker-wasm-ready') {
+      console.info('[gridfinity-blank-worker-wasm-ready]')
+      return
+    }
+    if (event.data?.type === 'gridfinity-blank-worker-internal-error') {
+      console.error(
+        '[gridfinity-blank-worker-internal-error]',
+        event.data.error ?? event.data,
+      )
+      return
+    }
+    if (event.data?.type === 'prod-cutout-failed') {
+      logProdCutoutFailed({
+        requestId: event.data.requestId,
+        stage: event.data.stage ?? 'worker-request-handling',
+        errorName: event.data.errorName,
+        errorMessage: event.data.errorMessage,
+      })
+      return
+    }
+  })
+}
+
 function getWorker() {
   if (!worker) {
-    worker = new Worker(
-      new URL('../../workers/booleanCutout.worker.js', import.meta.url),
-      { type: 'module' },
-    )
+    try {
+      console.info('[gridfinity-blank-worker-url]', { url: gridfinityBlankWorkerUrl })
+      // Vite only bundles worker entries when new URL(...) is a direct Worker argument.
+      worker = new Worker(
+        new URL('../../workers/booleanCutout.worker.js', import.meta.url),
+        { type: 'module' },
+      )
+      attachGridfinityBlankWorkerDiagnostics(worker, gridfinityBlankWorkerUrl)
+    } catch (error) {
+      logBooleanJobFailed({
+        requestId: null,
+        trigger: 'worker-construction',
+        stage: 'worker-construction',
+        error,
+      })
+      throw error
+    }
   }
   return worker
 }
@@ -74,7 +144,12 @@ export function cancelActiveBooleanCutout(reason = 'superseded') {
   activeJob = null
   job.cleanup()
   job.reject(new BooleanCutoutCancelledError(reason))
-  terminateBooleanCutoutWorker()
+  // Keep the shared worker alive while a blank-only build is in flight.
+  // Superseding a cutout request must not terminate WASM init/blank geometry work.
+  if (!activeBlankJob) {
+    worker?.terminate()
+    worker = null
+  }
   return true
 }
 
@@ -168,8 +243,14 @@ export function generateGridfinityBlankOnly({ block }) {
     }
 
     const onError = (event) => {
+      logGridfinityBlankWorkerError(event)
       cleanup()
-      reject(new Error(event.message ?? 'Gridfinity blank worker failed.'))
+      const details = formatWorkerErrorEvent(event)
+      const message =
+        details.errorMessage ??
+        details.message ??
+        'Gridfinity blank worker failed.'
+      reject(new Error(message))
     }
 
     activeBlankJob = { id, reject, cleanup }
@@ -271,6 +352,11 @@ export function generateBooleanCutout({
             subtractionInspection: event.data.subtractionInspection ?? null,
           })
         } catch (error) {
+          logProdCutoutFailed({
+            requestId: trace?.requestId ?? null,
+            stage: 'geometry-conversion',
+            error,
+          })
           logBooleanJobFailed({
             requestId: trace?.requestId ?? null,
             trigger: trace?.trigger ?? null,
@@ -293,6 +379,11 @@ export function generateBooleanCutout({
       err.repairReport = failure.repairReport
       err.objectName = failure.objectName
       err.workerStage = failure.stage ?? null
+      logProdCutoutFailed({
+        requestId: trace?.requestId ?? null,
+        stage: failure.stage ?? 'worker-response',
+        error: err,
+      })
       logBooleanJobFailed({
         requestId: trace?.requestId ?? null,
         trigger: trace?.trigger ?? null,
@@ -306,7 +397,17 @@ export function generateBooleanCutout({
 
     const onError = (event) => {
       cleanup()
-      const err = new Error(event.message ?? 'Boolean cutout worker failed.')
+      const details = formatWorkerErrorEvent(event)
+      const err = new Error(
+        details.errorMessage ??
+          details.message ??
+          'Boolean cutout worker failed.',
+      )
+      logProdCutoutFailed({
+        requestId: trace?.requestId ?? null,
+        stage: 'worker-runtime',
+        error: err,
+      })
       logBooleanJobFailed({
         requestId: trace?.requestId ?? null,
         trigger: trace?.trigger ?? null,

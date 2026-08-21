@@ -11,6 +11,7 @@ import {
   isBooleanCutoutCancelledError,
 } from './generateBooleanCutout.js'
 import { logBooleanJobFailed } from './booleanJobDiagnostics.js'
+import { logProdCutoutFailed } from './prodCutoutDiagnostics.js'
 import {
   logMainThreadPrepStages,
   logMeshCounts,
@@ -95,6 +96,11 @@ export async function runBooleanCutoutJob(params) {
   try {
     input = buildBooleanCutoutJobInput(jobParams)
   } catch (error) {
+    logProdCutoutFailed({
+      requestId: trace?.requestId ?? null,
+      stage: 'main-thread-prep',
+      error,
+    })
     logBooleanJobFailed({
       requestId: trace?.requestId ?? null,
       trigger: trace?.trigger ?? null,

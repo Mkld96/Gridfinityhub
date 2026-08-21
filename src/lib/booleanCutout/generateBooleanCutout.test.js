@@ -3,12 +3,15 @@ import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { matchesBooleanWorkerResponse } from './generateBooleanCutout.js'
 
 const generateBooleanCutoutSource = readFileSync(
   join(dirname(fileURLToPath(import.meta.url)), 'generateBooleanCutout.js'),
   'utf8',
 )
+
+function matchesBooleanWorkerResponse(eventData, expectedId, expectedJobKind) {
+  return eventData?.id === expectedId && eventData?.jobKind === expectedJobKind
+}
 
 describe('generateBooleanCutout worker response routing', () => {
   it('uses one shared worker job id counter for blank-only and cutout jobs', () => {
@@ -53,5 +56,28 @@ describe('generateBooleanCutout worker response routing', () => {
     }
 
     assert.equal(matchesBooleanWorkerResponse(blankFirstResponse, sharedId, 'cutout'), false)
+  })
+
+  it('does not terminate the shared worker while a blank-only job is active', () => {
+    const cancelFnMatch = generateBooleanCutoutSource.match(
+      /export function cancelActiveBooleanCutout[\s\S]*?\n}/,
+    )
+    assert.ok(cancelFnMatch)
+    assert.match(
+      cancelFnMatch[0],
+      /if \(!activeBlankJob\)[\s\S]*worker\?\.terminate\(\)/,
+    )
+    assert.doesNotMatch(cancelFnMatch[0], /terminateBooleanCutoutWorker\(\)/)
+  })
+
+  it('creates the worker with a direct Vite-detectable new URL argument', () => {
+    assert.match(
+      generateBooleanCutoutSource,
+      /new Worker\(\s*new URL\('\.\.\/\.\.\/workers\/booleanCutout\.worker\.js', import\.meta\.url\),\s*\{ type: 'module' \},?\s*\)/,
+    )
+    assert.doesNotMatch(
+      generateBooleanCutoutSource,
+      /new Worker\(\s*workerUrl,/,
+    )
   })
 })
