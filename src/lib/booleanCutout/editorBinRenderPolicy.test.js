@@ -2,6 +2,11 @@ import { strict as assert } from 'node:assert'
 import { describe, it } from 'node:test'
 import { GeometryMode } from './geometryMode.js'
 import {
+  buildBooleanCutoutGenerationFingerprint,
+  hasBlankSettingsGenerationFingerprintChanged,
+} from './booleanCutoutGenerationFingerprint.js'
+import { DEFAULT_GRIDFINITY_SETTINGS } from '../gridfinity/gridfinitySettingsState.js'
+import {
   buildEditorBinPolicyFingerprint,
   buildEditorBinRenderPolicyReport,
   classifyEditorBinPolicyState,
@@ -23,6 +28,47 @@ const BLANK = {
 const EXACT = {
   uuid: 'exact-uuid',
   attributes: { position: { count: 24 } },
+}
+
+const sampleObject = {
+  id: 'object-a',
+  enabled: true,
+  viewRevision: 0,
+  meshRevision: 0,
+  position: { x: 0, y: 0, z: 0 },
+  scale: { x: 1, y: 1, z: 1 },
+  recessMm: 0,
+  clearanceMm: 1.5,
+  autoOrientation: { x: 0, y: 0, z: 0, w: 1 },
+  userRotation: { x: 0, y: 0, z: 0, w: 1 },
+}
+
+function fingerprintFor(settings, object = sampleObject) {
+  return buildBooleanCutoutGenerationFingerprint({
+    cutoutObjects: [object],
+    gridfinitySettings: settings,
+    devUndersideStyle: null,
+    devExteriorFootprintProfile: null,
+    devUndersideHeightScale: null,
+    devUndersideVerticalDistribution: null,
+    devSlopeInsetPerSide: null,
+  })
+}
+
+function sampleFingerprint(overrides = {}) {
+  const {
+    cutoutObjects = [sampleObject],
+    gridfinitySettings = DEFAULT_GRIDFINITY_SETTINGS,
+  } = overrides
+  return buildBooleanCutoutGenerationFingerprint({
+    cutoutObjects,
+    gridfinitySettings,
+    devUndersideStyle: null,
+    devExteriorFootprintProfile: null,
+    devUndersideHeightScale: null,
+    devUndersideVerticalDistribution: null,
+    devSlopeInsetPerSide: null,
+  })
 }
 
 describe('editorBinRenderPolicy', () => {
@@ -49,13 +95,20 @@ describe('editorBinRenderPolicy', () => {
   })
 
   it('uses retained exact while a stale exact result regenerates', () => {
+    const movedObject = {
+      ...sampleObject,
+      position: { x: 5, y: 0, z: 0 },
+    }
+    const exactFingerprint = fingerprintFor(DEFAULT_GRIDFINITY_SETTINGS)
+    const currentFingerprint = fingerprintFor(DEFAULT_GRIDFINITY_SETTINGS, movedObject)
+
     const report = buildEditorBinRenderPolicyReport({
       enabledObjectCount: 1,
       exactResultGeometry: EXACT,
       blankGeometry: BLANK,
       exactResultStale: true,
-      exactResultFingerprint: 'fp-old',
-      currentCutoutFingerprint: 'fp-new',
+      exactResultFingerprint: exactFingerprint,
+      currentCutoutFingerprint: currentFingerprint,
       isGenerating: true,
     })
 
@@ -65,8 +118,86 @@ describe('editorBinRenderPolicy', () => {
     assert.equal(report.exactResultValid, false)
     assert.equal(report.exactResultIsCurrent, false)
     assert.equal(report.retainedGeometryExists, true)
-    assert.equal(report.retainedFingerprint, 'fp-old')
-    assert.equal(report.currentFingerprint, 'fp-new')
+    assert.equal(report.retainedFingerprint, exactFingerprint)
+    assert.equal(report.currentFingerprint, currentFingerprint)
+  })
+
+  it('shows updated blank immediately when only blank settings changed', () => {
+    const originalFingerprint = sampleFingerprint()
+    const resizedFingerprint = sampleFingerprint({
+      gridfinitySettings: {
+        ...DEFAULT_GRIDFINITY_SETTINGS,
+        gridX: 3,
+        gridY: 2,
+      },
+    })
+
+    assert.equal(
+      hasBlankSettingsGenerationFingerprintChanged(
+        originalFingerprint,
+        resizedFingerprint,
+      ),
+      true,
+    )
+
+    assert.equal(
+      getEditorBinRenderSource({
+        enabledObjectCount: 1,
+        exactResultGeometry: EXACT,
+        blankGeometry: BLANK,
+        exactResultFingerprint: originalFingerprint,
+        currentCutoutFingerprint: resizedFingerprint,
+        exactResultStale: true,
+      }),
+      'single-blank',
+    )
+  })
+
+  it('keeps retained exact when only object placement changed', () => {
+    const originalFingerprint = sampleFingerprint()
+    const movedFingerprint = sampleFingerprint({
+      cutoutObjects: [{ ...sampleObject, position: { x: 8, y: 0, z: -4 } }],
+    })
+
+    assert.equal(
+      hasBlankSettingsGenerationFingerprintChanged(
+        originalFingerprint,
+        movedFingerprint,
+      ),
+      false,
+    )
+
+    assert.equal(
+      getEditorBinRenderSource({
+        enabledObjectCount: 1,
+        exactResultGeometry: EXACT,
+        blankGeometry: BLANK,
+        exactResultFingerprint: originalFingerprint,
+        currentCutoutFingerprint: movedFingerprint,
+        exactResultStale: true,
+      }),
+      'single-retained-exact',
+    )
+  })
+
+  it('shows blank instead of retained exact when cutout is not required', () => {
+    const originalFingerprint = sampleFingerprint()
+    const movedFingerprint = sampleFingerprint({
+      cutoutObjects: [{ ...sampleObject, position: { x: 8, y: 0, z: -4 } }],
+    })
+
+    assert.equal(
+      getEditorBinRenderSource({
+        enabledObjectCount: 1,
+        exactResultGeometry: EXACT,
+        blankGeometry: BLANK,
+        exactResultFingerprint: originalFingerprint,
+        currentCutoutFingerprint: movedFingerprint,
+        exactResultStale: true,
+        cutoutRequired: false,
+      }),
+      'single-blank',
+    )
   })
 
   it('does not mark a missing exact result as stale', () => {

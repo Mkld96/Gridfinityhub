@@ -43,6 +43,7 @@ export default function Workspace({
   instantPreviewStatusByObjectId = {},
   exactCutterRefreshKey = 0,
   isCutoutStale = false,
+  cutoutRequired = true,
   geometryMode = GeometryMode.INTERACTIVE,
   cutoutStatusMessage,
   cutoutStatusTone,
@@ -91,6 +92,7 @@ export default function Workspace({
           instantPreviewStatusByObjectId={instantPreviewStatusByObjectId}
           exactCutterRefreshKey={exactCutterRefreshKey}
           isCutoutStale={isCutoutStale}
+          cutoutRequired={cutoutRequired}
           geometryMode={geometryMode}
         />
         <GizmoScreenHitAreaOverlay />

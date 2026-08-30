@@ -7,6 +7,11 @@ import {
   weldMeshByPositionOnly,
 } from './positionOnlyWeld.js'
 import { repairSmallBoundaryLoops } from './repairSmallBoundaryLoops.js'
+import {
+  CutterPreparationErrorCode,
+  classifyMeshPreparationFailure,
+  createCutterPreparationError,
+} from './cutterPreparationErrors.js'
 
 const MIN_TRIANGLE_AREA_MM2 = 1e-8
 
@@ -58,7 +63,10 @@ export function prepareCutterMeshFromGeometry(
     }
 
     if (!weldedChoice) {
-      throw new Error('Cutter weld produced no geometry.')
+      throw createCutterPreparationError(
+        CutterPreparationErrorCode.EMPTY_CUTTER,
+        'Cutter weld produced no geometry.',
+      )
     }
 
     let { vertProperties, triVerts } = weldedChoice
@@ -89,8 +97,21 @@ export function prepareCutterMeshFromGeometry(
         finalEdges.boundaryEdgeCount > 0 ||
         finalEdges.nonManifoldEdgeCount > 0
       ) {
-        throw new Error(
-          'Cutter mesh still has boundary edges after small-hole repair.',
+        const code = classifyMeshPreparationFailure(finalEdges)
+        throw createCutterPreparationError(
+          code,
+          code === CutterPreparationErrorCode.UNSAFE_OPEN_BOUNDARIES
+            ? 'Cutter mesh still has boundary edges after small-hole repair.'
+            : 'Cutter mesh still has non-manifold edges after small-hole repair.',
+          {
+            repairReport: repairReport,
+            boundaryDiagnostics: repairReport?.boundaryDiagnostics ?? null,
+            diagnostics: {
+              boundaryEdgeCount: finalEdges.boundaryEdgeCount,
+              nonManifoldEdgeCount: finalEdges.nonManifoldEdgeCount,
+              repairReport,
+            },
+          },
         )
       }
     }

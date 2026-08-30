@@ -1,6 +1,8 @@
 import { resolveModelPlacement } from '../modelOrientation/resolveModelPlacement.js'
 import { getObjectRotation } from '../cutoutObjects/cutoutObjectState.js'
 import { computeObjectBinPlacement } from '../cutoutObjects/combinedObjectBounds.js'
+import { getSourceGeometryForAsset } from '../project/sourceGeometryCache.js'
+import { assertOuterShellComplexityAllowed } from './outerShellComplexity.js'
 import {
   buildCutterFromNormalized,
   getOrCreateNormalizedCutterMesh,
@@ -14,7 +16,7 @@ export function buildCutterTriangleMesh(
   quaternion,
   positionOffset,
   binPreview,
-  { modelId, viewRevision, scale, objectName } = {},
+  { modelId, viewRevision, scale, objectName, ignoreInternalCavities = false, fileSizeBytes = null } = {},
 ) {
   if (!geometry) {
     throw new Error('No model geometry to cut.')
@@ -22,6 +24,10 @@ export function buildCutterTriangleMesh(
 
   if (!modelId) {
     throw new Error('buildCutterTriangleMesh requires modelId for caching.')
+  }
+
+  if (ignoreInternalCavities) {
+    assertOuterShellComplexityAllowed(geometry, { fileSizeBytes })
   }
 
   const basePosition = resolveModelPlacement(geometry, quaternion, binPreview)
@@ -35,7 +41,24 @@ export function buildCutterTriangleMesh(
     modelId,
     viewRevision,
     scale,
+    { ignoreInternalCavities },
   )
+
+  if (normalized.deferOuterShell) {
+    return {
+      deferOuterShell: true,
+      numProp: 3,
+      vertProperties: normalized.vertProperties,
+      triVerts: normalized.triVerts,
+      flipWinding: normalized.flipWinding ?? false,
+      normalizedCacheKey: normalized.normalizedCacheKey,
+      placement: { x: px, y: py, z: pz },
+      fileSizeBytes: fileSizeBytes ?? null,
+      diagnostics: normalized.diagnostics ?? null,
+      objectName,
+    }
+  }
+
   const cutter = buildCutterFromNormalized(normalized, px, py, pz)
   if (objectName) {
     cutter.objectName = objectName
@@ -54,6 +77,7 @@ export function buildCuttersForCutoutObjects(
   cutoutObjects,
   binPreviewBase,
   sharedBinPlacement = null,
+  { ignoreInternalCavities = false } = {},
 ) {
   const cutters = []
 
@@ -71,6 +95,8 @@ export function buildCuttersForCutoutObjects(
         }
 
     try {
+      const source = getSourceGeometryForAsset(object.assetId)
+      const fileSizeBytes = source?.arrayBuffer?.byteLength ?? null
       const cutter = buildCutterTriangleMesh(
         object.geometry,
         rotation,
@@ -81,6 +107,8 @@ export function buildCuttersForCutoutObjects(
           viewRevision: object.viewRevision ?? 0,
           scale: object.scale,
           objectName: object.name,
+          ignoreInternalCavities,
+          fileSizeBytes,
         },
       )
       cutters.push(cutter)

@@ -2,8 +2,10 @@ import { strict as assert } from 'node:assert'
 import { describe, it } from 'node:test'
 import {
   CutoutRequestType,
+  isManualExactScheduleTrigger,
   resolveEditorSceneVisibility,
   resolveExactScheduleSkipReason,
+  shouldAllowAutomaticExactSchedule,
   shouldRunBackgroundExactGeneration,
   shouldShowEditorBlank,
   shouldShowExactCutoutMesh,
@@ -66,6 +68,19 @@ describe('cutoutRegenerationPolicy', () => {
     assert.equal(dragging.showExactCutout, true)
   })
 
+  it('hides exact cutout when no subtraction is required', () => {
+    const outside = resolveEditorSceneVisibility({
+      hasCutoutObjects: true,
+      enabledObjectCount: 1,
+      hasExactCutoutGeometry: true,
+      exportInFlight: false,
+      isExactAuthoritative: true,
+      cutoutRequired: false,
+    })
+    assert.equal(outside.showEditorBlank, true)
+    assert.equal(outside.showExactCutout, false)
+  })
+
   it('hides stale exact cutout for single object', () => {
     const stale = resolveEditorSceneVisibility({
       hasCutoutObjects: true,
@@ -111,7 +126,46 @@ describe('cutoutRegenerationPolicy', () => {
     assert.equal(pending.showExactCutout, false)
   })
 
+  it('allows manual update schedules when auto cutout update is disabled', () => {
+    assert.equal(
+      shouldAllowAutomaticExactSchedule(false, 'fingerprint-change'),
+      false,
+    )
+    assert.equal(
+      shouldAllowAutomaticExactSchedule(false, 'upload-init-complete'),
+      false,
+    )
+    assert.equal(
+      shouldAllowAutomaticExactSchedule(false, 'manual-update'),
+      true,
+    )
+    assert.equal(
+      shouldAllowAutomaticExactSchedule(true, 'fingerprint-change'),
+      true,
+    )
+    assert.equal(isManualExactScheduleTrigger('manual-update'), true)
+    assert.equal(isManualExactScheduleTrigger('fingerprint-change'), false)
+  })
+
   it('dedupes exact schedules for same fingerprint across all triggers', () => {
+    assert.equal(
+      resolveExactScheduleSkipReason({
+        fingerprint: 'fp-a',
+        trigger: 'fingerprint-change',
+        enabledObjectCount: 1,
+        cutoutRequired: false,
+      }),
+      'no-cutout-required',
+    )
+    assert.equal(
+      resolveExactScheduleSkipReason({
+        fingerprint: 'fp-a',
+        trigger: 'export-immediate',
+        enabledObjectCount: 1,
+        cutoutRequired: false,
+      }),
+      null,
+    )
     assert.equal(
       resolveExactScheduleSkipReason({
         fingerprint: 'fp-a',

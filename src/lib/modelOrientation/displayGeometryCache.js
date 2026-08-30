@@ -1,16 +1,25 @@
 import * as THREE from 'three'
-import { SimplifyModifier } from 'three/examples/jsm/modifiers/SimplifyModifier.js'
 
 /** Use original normalized geometry at or below this triangle count. */
 export const DISPLAY_GEOMETRY_FULL_DETAIL_THRESHOLD = 25_000
 
-/** Target triangle count for simplified editor display meshes. */
+/** Target triangle count when CPU simplification is used (currently disabled). */
 export const DISPLAY_GEOMETRY_SIMPLIFIED_TARGET = 10_000
 
-/** @type {Map<string, THREE.BufferGeometry>} */
-const displayGeometryCache = new Map()
+/**
+ * Upper bound for CPU simplification input. Set equal to full-detail threshold so
+ * high-poly STLs skip SimplifyModifier entirely — progressive decimation can freeze
+ * the tab for seconds on 25k–50k triangle meshes and fails on some inputs.
+ */
+export const DISPLAY_GEOMETRY_SIMPLIFY_MAX_INPUT = DISPLAY_GEOMETRY_FULL_DETAIL_THRESHOLD
 
-const simplifyModifier = new SimplifyModifier()
+/** Skip expensive EdgesGeometry wireframes above this triangle count. */
+export const DISPLAY_GEOMETRY_SKIP_EDGES_THRESHOLD = 50_000
+
+/** @typedef {'full' | 'direct-high-poly'} DisplayGeometryStrategy */
+
+/** @type {Map<string, { geometry: THREE.BufferGeometry, strategy: DisplayGeometryStrategy, sourceTriangleCount: number, displayTriangleCount: number, skipGuideEdges: boolean }>} */
+const displayGeometryCache = new Map()
 
 export function countGeometryTriangles(geometry) {
   if (!geometry?.attributes?.position) {
@@ -23,59 +32,102 @@ export function countGeometryTriangles(geometry) {
   return Math.floor(geometry.attributes.position.count / 3)
 }
 
-function buildDisplayGeometryCacheKey(modelId, meshRevision, geometry, assetId = null) {
-  return `${assetId ?? modelId}:${meshRevision ?? 0}:${geometry?.uuid ?? 'none'}`
+function buildDisplayGeometryCacheKey(modelId, meshRevision, assetId = null) {
+  return `${assetId ?? modelId}:${meshRevision ?? 0}`
 }
 
-function ensureIndexedGeometry(sourceGeometry) {
-  if (sourceGeometry.getIndex()) {
-    return sourceGeometry.clone()
+/**
+ * Resolve editor display geometry with strategy metadata and optional timings.
+ *
+ * @returns {{
+ *   geometry: THREE.BufferGeometry | null,
+ *   strategy: DisplayGeometryStrategy,
+ *   sourceTriangleCount: number,
+ *   displayTriangleCount: number,
+ *   skipGuideEdges: boolean,
+ *   fromCache: boolean,
+ *   indexedInitially: boolean,
+ *   timings: Record<string, number>,
+ * }}
+ */
+export function resolveDisplayGeometry(
+  modelId,
+  sourceGeometry,
+  meshRevision = 0,
+  assetId = null,
+) {
+  const timings = {
+    ensureIndexedDurationMs: 0,
+    simplifyDurationMs: 0,
+    normalsDurationMs: 0,
+    totalDisplayPrepDurationMs: 0,
   }
 
-  const geometry = sourceGeometry.clone()
-  geometry.computeVertexNormals()
-  return geometry.toNonIndexed()
-}
-
-function createSimplifiedDisplayGeometry(sourceGeometry, targetTriangles) {
-  const triangleCount = countGeometryTriangles(sourceGeometry)
-  if (triangleCount <= targetTriangles) {
-    return sourceGeometry.clone()
+  if (!sourceGeometry) {
+    return {
+      geometry: null,
+      strategy: 'full',
+      sourceTriangleCount: 0,
+      displayTriangleCount: 0,
+      skipGuideEdges: false,
+      fromCache: false,
+      indexedInitially: false,
+      timings,
+    }
   }
 
-  const working = ensureIndexedGeometry(sourceGeometry)
-  const removeCount = Math.max(0, countGeometryTriangles(working) - targetTriangles)
-
-  try {
-    const simplified = simplifyModifier.modify(working, removeCount)
-    working.dispose()
-    simplified.computeVertexNormals()
-    return simplified
-  } catch {
-    working.dispose()
-    return createBoundingDisplayProxy(sourceGeometry)
-  }
-}
-
-function createBoundingDisplayProxy(sourceGeometry) {
-  sourceGeometry.computeBoundingBox()
-  const box = sourceGeometry.boundingBox
-  if (!box) {
-    return new THREE.BoxGeometry(10, 10, 10)
+  const cacheKey = buildDisplayGeometryCacheKey(modelId, meshRevision, assetId)
+  const cached = displayGeometryCache.get(cacheKey)
+  if (cached) {
+    return {
+      geometry: cached.geometry,
+      strategy: cached.strategy,
+      sourceTriangleCount: cached.sourceTriangleCount,
+      displayTriangleCount: cached.displayTriangleCount,
+      skipGuideEdges: cached.skipGuideEdges,
+      fromCache: true,
+      indexedInitially: Boolean(sourceGeometry.getIndex()),
+      timings,
+    }
   }
 
-  const size = new THREE.Vector3()
-  box.getSize(size)
-  const center = new THREE.Vector3()
-  box.getCenter(center)
+  const totalT0 = performance.now()
+  const sourceTriangleCount = countGeometryTriangles(sourceGeometry)
+  const indexedInitially = Boolean(sourceGeometry.getIndex())
+  /** @type {DisplayGeometryStrategy} */
+  const strategy =
+    sourceTriangleCount <= DISPLAY_GEOMETRY_FULL_DETAIL_THRESHOLD
+      ? 'full'
+      : 'direct-high-poly'
+  const displayGeometry = sourceGeometry
+  const displayTriangleCount = sourceTriangleCount
+  const skipGuideEdges = sourceTriangleCount > DISPLAY_GEOMETRY_SKIP_EDGES_THRESHOLD
+  timings.totalDisplayPrepDurationMs = performance.now() - totalT0
 
-  const proxy = new THREE.BoxGeometry(
-    Math.max(size.x, 0.1),
-    Math.max(size.y, 0.1),
-    Math.max(size.z, 0.1),
-  )
-  proxy.translate(center.x, center.y, center.z)
-  return proxy
+  displayGeometryCache.set(cacheKey, {
+    geometry: displayGeometry,
+    strategy,
+    sourceTriangleCount,
+    displayTriangleCount,
+    skipGuideEdges,
+  })
+
+  if (displayGeometryCache.size > 24) {
+    const oldestKey = displayGeometryCache.keys().next().value
+    const evicted = displayGeometryCache.get(oldestKey)
+    displayGeometryCache.delete(oldestKey)
+  }
+
+  return {
+    geometry: displayGeometry,
+    strategy,
+    sourceTriangleCount,
+    displayTriangleCount,
+    skipGuideEdges,
+    fromCache: false,
+    indexedInitially,
+    timings,
+  }
 }
 
 /**
@@ -87,81 +139,29 @@ export function getDisplayGeometry(
   meshRevision = 0,
   assetId = null,
 ) {
-  if (!sourceGeometry) {
-    return null
-  }
-
-  const cacheKey = buildDisplayGeometryCacheKey(
-    modelId,
-    meshRevision,
-    sourceGeometry,
-    assetId,
-  )
-  const cached = displayGeometryCache.get(cacheKey)
-  if (cached) {
-    return cached
-  }
-
-  const triangleCount = countGeometryTriangles(sourceGeometry)
-  let displayGeometry
-
-  if (triangleCount <= DISPLAY_GEOMETRY_FULL_DETAIL_THRESHOLD) {
-    displayGeometry = sourceGeometry
-  } else if (triangleCount <= DISPLAY_GEOMETRY_SIMPLIFIED_TARGET * 2) {
-    displayGeometry = sourceGeometry.clone()
-  } else {
-    displayGeometry = createSimplifiedDisplayGeometry(
-      sourceGeometry,
-      DISPLAY_GEOMETRY_SIMPLIFIED_TARGET,
-    )
-  }
-
-  displayGeometryCache.set(cacheKey, displayGeometry)
-
-  if (displayGeometryCache.size > 24) {
-    const oldestKey = displayGeometryCache.keys().next().value
-    const evicted = displayGeometryCache.get(oldestKey)
-    displayGeometryCache.delete(oldestKey)
-    if (evicted && evicted !== sourceGeometry) {
-      evicted.dispose()
-    }
-  }
-
-  return displayGeometry
+  return resolveDisplayGeometry(modelId, sourceGeometry, meshRevision, assetId).geometry
 }
 
 export function clearDisplayGeometryCacheForModel(modelId) {
-  for (const [key, geometry] of displayGeometryCache.entries()) {
+  for (const key of displayGeometryCache.keys()) {
     if (key.startsWith(`${modelId}:`)) {
       displayGeometryCache.delete(key)
-      geometry.dispose()
     }
   }
 }
 
-/**
- * Detach cached display meshes for a shared asset.
- * Does not dispose the source geometry itself.
- */
-export function detachDisplayGeometryCacheForAsset(assetId, sourceGeometry = null) {
+export function detachDisplayGeometryCacheForAsset(assetId) {
   if (!assetId) {
     return
   }
 
-  for (const [key, geometry] of displayGeometryCache.entries()) {
-    if (!key.startsWith(`${assetId}:`)) {
-      continue
-    }
-    displayGeometryCache.delete(key)
-    if (geometry && geometry !== sourceGeometry) {
-      geometry.dispose()
+  for (const key of displayGeometryCache.keys()) {
+    if (key.startsWith(`${assetId}:`)) {
+      displayGeometryCache.delete(key)
     }
   }
 }
 
 export function clearDisplayGeometryCache() {
-  for (const geometry of displayGeometryCache.values()) {
-    geometry.dispose()
-  }
   displayGeometryCache.clear()
 }

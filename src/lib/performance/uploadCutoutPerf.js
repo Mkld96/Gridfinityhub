@@ -103,6 +103,9 @@ export function classifyBooleanRequest(trigger, options = {}) {
   if (trigger === 'upload-init-complete') {
     return 'initial'
   }
+  if (trigger === 'manual-update') {
+    return 'manual'
+  }
   if (trigger === 'fingerprint-change') {
     return initialPhase === 'complete' ? 'settings' : 'other'
   }

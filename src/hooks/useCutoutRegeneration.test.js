@@ -238,12 +238,36 @@ describe('useCutoutRegeneration declaration order', () => {
   it('starts the first upload boolean immediately without debounce', () => {
     const source = readFileSync(hookSourcePath, 'utf8')
     assert.ok(
-      source.includes("if (trigger === 'upload-init-complete')"),
-      'expected upload-init-complete branch in scheduleBackgroundExactGeneration',
+      source.includes("if (trigger === 'upload-init-complete' || trigger === 'manual-update')"),
+      'expected upload-init-complete and manual-update immediate branches',
     )
     assert.ok(
       source.includes('`${caller}:immediate`'),
       'expected immediate worker start for first upload schedule',
+    )
+  })
+
+  it('gates automatic exact schedules when auto cutout update is disabled', () => {
+    const source = readFileSync(hookSourcePath, 'utf8')
+    assert.ok(
+      source.includes('shouldAllowAutomaticExactSchedule'),
+      'expected auto cutout update gate in scheduleBackgroundExactGeneration',
+    )
+    assert.ok(
+      source.includes("'auto-cutout-update-disabled'"),
+      'expected auto-cutout-update-disabled skip reason',
+    )
+    assert.ok(
+      source.includes('requestManualCutoutUpdate'),
+      'expected manual cutout update trigger',
+    )
+    assert.ok(
+      source.includes("'manual-update'"),
+      'expected manual-update schedule trigger',
+    )
+    assert.ok(
+      source.includes('auto-cutout-update-enabled'),
+      'expected schedule when auto cutout update is re-enabled',
     )
   })
 
@@ -273,8 +297,9 @@ describe('useCutoutRegeneration declaration order', () => {
       source.includes('activeFingerprintRef.current !== fingerprint'),
       'expected supersede only when fingerprint actually changed',
     )
-    const debounceCleanupIndex = source.indexOf(
-      'return () => {\n      cancelPendingDebounce()\n    }',
+    const debounceCleanupIndex = Math.max(
+      source.indexOf('return () => {\n      cancelPendingDebounce()\n    }'),
+      source.indexOf('return () => {\r\n      cancelPendingDebounce()\r\n    }'),
     )
     const regenerateIndex = source.indexOf('const regenerateCutoutNow = useCallback')
     assert.ok(debounceCleanupIndex > regenerateIndex, 'debounce cleanup effect must follow regenerateCutoutNow callback')

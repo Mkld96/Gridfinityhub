@@ -33,3 +33,10 @@
   margin-top: 4px;
   color: #e8a0a0;
 }
+
+.workspace-cutout-status__guidance {
+  display: block;
+  margin-top: 2px;
+  color: #d4b0b0;
+  font-size: 0.75rem;
+}

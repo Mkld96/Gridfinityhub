@@ -31,6 +31,7 @@ export function buildBooleanCutoutJobInput({
   devUndersideHeightScale,
   devUndersideVerticalDistribution,
   devSlopeInsetPerSide,
+  ignoreInternalCavities = false,
 }) {
   const enabledObjects = getEnabledCutoutObjects(cutoutObjects)
   if (enabledObjects.length === 0) {
@@ -59,6 +60,7 @@ export function buildBooleanCutoutJobInput({
     enabledObjects,
     previewForPlacement,
     sharedPlacement,
+    { ignoreInternalCavities },
   )
   const cutterMs = performance.now() - cutterT0
 
@@ -81,6 +83,7 @@ export function buildBooleanCutoutJobInput({
     cutterMs,
     blockParamsMs: blockMs,
     blankCacheKey: buildBlankBodyCacheKey(block),
+    deferredOuterShell: cutters.some((cutter) => cutter.deferOuterShell === true),
   })
 
   return {

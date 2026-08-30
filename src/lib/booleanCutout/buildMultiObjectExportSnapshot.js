@@ -77,6 +77,7 @@ export function buildMultiObjectExportSnapshot({
   devUndersideHeightScale,
   devUndersideVerticalDistribution,
   devSlopeInsetPerSide,
+  ignoreInternalCavities = false,
 }) {
   const enabledObjects = getEnabledCutoutObjects(cutoutObjects).map(
     snapshotCutoutObject,
@@ -94,6 +95,7 @@ export function buildMultiObjectExportSnapshot({
     cutoutObjects: enabledObjects,
     gridfinitySettings: gridfinitySnapshot,
     ...devOptions,
+    ignoreInternalCavities,
   })
 
   const preliminaryPreview = {
@@ -132,6 +134,7 @@ export function buildMultiObjectExportSnapshot({
     objectIds: enabledObjects.map((object) => object.id),
     cutoutObjects: enabledObjects,
     gridfinitySettings: gridfinitySnapshot,
+    ignoreInternalCavities: ignoreInternalCavities === true,
     ...devOptions,
     createdAtMs: performance.now(),
   }

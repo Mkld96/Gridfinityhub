@@ -12,8 +12,15 @@ export default function WorkspaceCutoutStatus({ message, tone = 'info', error })
       aria-live="polite"
     >
       {message ? <span>{message}</span> : null}
-      {error?.primary ? (
-        <span className="workspace-cutout-status__error">{error.primary}</span>
+      {error?.primary && !message ? (
+        <>
+          <span className="workspace-cutout-status__error">{error.primary}</span>
+          {error.guidance ? (
+            <span className="workspace-cutout-status__guidance">
+              {error.guidance}
+            </span>
+          ) : null}
+        </>
       ) : null}
     </div>
   )

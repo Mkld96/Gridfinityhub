@@ -2,6 +2,11 @@ import { analyzeTriangleMeshEdges } from './cutterMeshDiagnostics.js'
 import { detectBoundaryLoops } from './boundaryLoopAnalysis.js'
 import { getRepairLimitsForModel } from './smallHoleRepairLimits.js'
 import {
+  createCutterPreparationError,
+  classifyMeshPreparationFailure,
+  UNSAFE_OPEN_BOUNDARIES_MESSAGE,
+} from './cutterPreparationErrors.js'
+import {
   referenceNormalForLoopEdge,
   triangulatePlanarLoopFill,
 } from './planarLoopTriangulation.js'
@@ -56,6 +61,58 @@ function pickNextRepairableLoop(loops, limits, rejectedLoops) {
   }
 
   return candidate
+}
+
+function buildBoundaryFailureDiagnostics(vertProperties, triVerts, limits) {
+  const { loops, boundaryEdgeCount } = detectBoundaryLoops(vertProperties, triVerts)
+
+  let repairableLoopCount = 0
+  let unsafeLoopCount = 0
+  const edgeCounts = []
+  const perimeters = []
+
+  for (const loop of loops) {
+    const edgeCount = loop.edgeKeys?.length ?? loop.vertexCount ?? 0
+    edgeCounts.push(edgeCount)
+    if (Number.isFinite(loop.perimeter)) {
+      perimeters.push(loop.perimeter)
+    }
+
+    const safety = evaluateLoopSafety(loop, limits)
+    if (safety.safe) {
+      repairableLoopCount += 1
+    } else {
+      unsafeLoopCount += 1
+    }
+  }
+
+  return {
+    boundaryLoopCount: loops.length,
+    repairableLoopCount,
+    unsafeLoopCount,
+    largestBoundaryLoopEdgeCount: edgeCounts.length
+      ? Math.max(...edgeCounts)
+      : 0,
+    largestBoundaryLoopPerimeter: perimeters.length ? Math.max(...perimeters) : 0,
+    smallestBoundaryLoopPerimeter: perimeters.length ? Math.min(...perimeters) : 0,
+    openEdgeCount: boundaryEdgeCount,
+  }
+}
+
+function logExactCutterPreparationFailed(error, boundaryDiagnostics) {
+  if (!(import.meta.env?.DEV || import.meta.env?.VITE_GRIDFINITY_DIAGNOSTICS === '1')) {
+    return
+  }
+
+  console.warn('[exact-cutter] preparation-failed', {
+    code: error.code ?? null,
+    message: error.message,
+    ...boundaryDiagnostics,
+    nonManifoldEdgeCount:
+      error.repairReport?.nonManifoldEdgesAfterRepair ??
+      error.diagnostics?.nonManifoldEdgeCount ??
+      null,
+  })
 }
 
 /**
@@ -144,6 +201,11 @@ export function repairSmallBoundaryLoops(
   }
 
   const afterEdges = analyzeTriangleMeshEdges(workingTris)
+  const boundaryDiagnostics = buildBoundaryFailureDiagnostics(
+    workingVerts,
+    workingTris,
+    limits,
+  )
 
   const report = {
     totalBoundaryLoops,
@@ -154,23 +216,32 @@ export function repairSmallBoundaryLoops(
     boundaryEdgesAfterRepair: afterEdges.boundaryEdgeCount,
     nonManifoldEdgesAfterRepair: afterEdges.nonManifoldEdgeCount,
     repairLimits: limits,
+    boundaryDiagnostics,
   }
 
   if (
     afterEdges.boundaryEdgeCount > 0 ||
     afterEdges.nonManifoldEdgeCount > 0
   ) {
-    const error = new Error(
-      'This STL contains openings that cannot be repaired safely automatically.',
-    )
-    error.repairReport = report
-    if (import.meta.env?.DEV || import.meta.env?.VITE_GRIDFINITY_DIAGNOSTICS === '1') {
-      console.warn('[exact-cutter] preparation-failed', {
-        message: error.message,
+    const code = classifyMeshPreparationFailure(afterEdges)
+    const message =
+      code === 'UNSAFE_OPEN_BOUNDARIES'
+        ? UNSAFE_OPEN_BOUNDARIES_MESSAGE
+        : afterEdges.nonManifoldEdgeCount > 0
+          ? 'Cutter mesh has non-manifold edges after repair.'
+          : 'Cutter mesh could not be prepared for boolean cutout generation.'
+
+    const error = createCutterPreparationError(code, message, {
+      repairReport: report,
+      boundaryDiagnostics,
+      diagnostics: {
         boundaryEdgeCount: afterEdges.boundaryEdgeCount,
         nonManifoldEdgeCount: afterEdges.nonManifoldEdgeCount,
-      })
-    }
+        repairReport: report,
+      },
+    })
+
+    logExactCutterPreparationFailed(error, boundaryDiagnostics)
     throw error
   }
 
@@ -184,3 +255,5 @@ export function repairSmallBoundaryLoops(
         : null,
   }
 }
+
+export { evaluateLoopSafety, buildBoundaryFailureDiagnostics }

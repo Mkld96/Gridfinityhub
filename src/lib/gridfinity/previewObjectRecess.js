@@ -91,14 +91,20 @@ export function computeShellExtensionBelowModelMm(
   return Math.max(0, orientedModelMinY - shellMinRotatedY)
 }
 
+/** Fraction of oriented object height that may protrude above the bin opening (upward travel). */
+export const PREVIEW_OBJECT_MAX_PROTRUSION_RATIO = 0.75
+
+/** Absolute cap on upward recess travel (negative recess magnitude, mm). */
+export const PREVIEW_OBJECT_MAX_PROTRUSION_MM = 60
+
 /**
  * Recess limits from cavity depth, object height, floor margin, and optional clearance shell.
  *
  * Placement uses: modelBottomY = binTopY - recessMm (group Y chosen so oriented bbox bottom follows recess).
  * Lowest world Y = binTopY - recessMm - shellExtensionBelowModelMm.
  *
- * Require lowestY >= binFloorY + margin  =>
- *   recessMm <= binTopY - binFloorY - margin - shellExtensionBelowModelMm
+ * Downward (positive recess): limited by cavity floor clearance — not by object height alone.
+ * Upward (negative recess): allows the model to sit above the bin opening within a safe protrusion band.
  */
 export function getPreviewObjectRecessLimits({
   objectHeightMm,
@@ -121,11 +127,18 @@ export function getPreviewObjectRecessLimits({
       PREVIEW_FLOOR_CLEARANCE_MARGIN_MM -
       shellExtensionBelowModelMm,
   )
-  const maxMm = Math.min(heightMm, maxFromFloorMm)
+
+  const extraCavityBelowObjectMm = Math.max(0, maxFromFloorMm - heightMm)
+  const upwardFromExtraCavityMm = extraCavityBelowObjectMm * 0.5
+  const upwardFromHeightMm = heightMm * PREVIEW_OBJECT_MAX_PROTRUSION_RATIO
+  const maxUpwardTravelMm = Math.min(
+    PREVIEW_OBJECT_MAX_PROTRUSION_MM,
+    Math.max(upwardFromHeightMm, upwardFromExtraCavityMm),
+  )
 
   return {
-    minMm: 0,
-    maxMm,
+    minMm: -maxUpwardTravelMm,
+    maxMm: maxFromFloorMm,
     shellExtensionBelowModelMm,
   }
 }

@@ -50,7 +50,7 @@ import {
 import { resetTransformInteraction } from '../../lib/workspace/transformInteraction.js'
 import { refreshGizmoScreenHitAreas } from '../../lib/workspace/gizmoScreenHitRefresh.js'
 import { logGizmoTargetIdentity } from '../../lib/workspace/gizmoScreenHitAreas.js'
-import { getDisplayGeometry } from '../../lib/modelOrientation/displayGeometryCache.js'
+import { resolveDisplayGeometry } from '../../lib/modelOrientation/displayGeometryCache.js'
 import {
   getOrCreateClosedDisplayCutoutProxy,
   logDisplayGuideDiagnostics,
@@ -139,10 +139,19 @@ function UploadedModel({
     }
   }, [modelId])
 
-  const displayGeometry = useMemo(
-    () => getDisplayGeometry(modelId, geometry, meshRevision, assetId),
+  const displayEntry = useMemo(
+    () => resolveDisplayGeometry(modelId, geometry, meshRevision, assetId),
     [modelId, geometry, meshRevision, assetId],
   )
+  const displayGeometry = displayEntry.geometry
+  const skipGuideEdges = displayEntry.skipGuideEdges
+
+  const edgesGeometry = useMemo(() => {
+    if (skipGuideEdges) {
+      return null
+    }
+    return createObjectGuideEdgesGeometry(displayGeometry ?? geometry)
+  }, [skipGuideEdges, displayGeometry, geometry])
 
   useEffect(() => {
     logDisplayGuideDiagnostics({
@@ -170,14 +179,9 @@ function UploadedModel({
     [guideSelected, cutoutEnabled],
   )
 
-  const edgesGeometry = useMemo(
-    () => createObjectGuideEdgesGeometry(displayGeometry ?? geometry),
-    [displayGeometry, geometry, modelId],
-  )
-
   useEffect(() => {
     return () => {
-      edgesGeometry.dispose()
+      edgesGeometry?.dispose()
     }
   }, [edgesGeometry])
 
@@ -1139,12 +1143,14 @@ function UploadedModel({
             raycast={handleGuideRaycast}
             onPointerDown={handleGuidePointerDown}
           />
-          <lineSegments
-            geometry={edgesGeometry}
-            material={wireframeMaterial}
-            renderOrder={OBJECT_GUIDE_WIREFRAME_RENDER_ORDER}
-            raycast={noopRaycast}
-          />
+          {edgesGeometry ? (
+            <lineSegments
+              geometry={edgesGeometry}
+              material={wireframeMaterial}
+              renderOrder={OBJECT_GUIDE_WIREFRAME_RENDER_ORDER}
+              raycast={noopRaycast}
+            />
+          ) : null}
         </group>
         ) : null}
       </group>

@@ -17,6 +17,15 @@ import {
   logBooleanWorkerStage,
   logBooleanWorkerResponseOutgoing,
 } from '../lib/booleanCutout/booleanJobDiagnostics.js'
+import {
+  applyPlacementToCutterMesh,
+  resolveOuterShellCutterFromRaw,
+} from '../lib/booleanCutout/resolveOuterShellCutter.js'
+import { logOuterShellCutterBoundsBeforeManifold } from '../lib/booleanCutout/outerShellCutter.js'
+import {
+  computeBlankBoundsFromBlock,
+  serializeBoundsPlain,
+} from '../lib/booleanCutout/cutoutOverlapSummary.js'
 
 self.postMessage({
   type: 'gridfinity-blank-worker-ready',
@@ -63,6 +72,9 @@ let wasmPromise = null
 /** @type {Map<string, { numProp: number, vertProperties: Float32Array, triVerts: Uint32Array }>} */
 const blankMeshCache = new Map()
 
+/** @type {Map<string, { numProp: number, vertProperties: Float32Array, triVerts: Uint32Array, diagnostics?: object }>} */
+const outerShellNormalizedCache = new Map()
+
 /** @type {number | null} */
 let activeJobId = null
 
@@ -99,9 +111,16 @@ function copyMesh(mesh) {
   }
 }
 
-function createCutterManifold(wasm, cutter, timings) {
+function createCutterManifold(wasm, cutter, timings, blankBlock = null) {
   const { Manifold, Mesh } = wasm
   const t0 = nowMs()
+
+  if (cutter.diagnostics?.ignoreInternalCavities) {
+    const blankBounds = blankBlock
+      ? serializeBoundsPlain(computeBlankBoundsFromBlock(blankBlock))
+      : null
+    logOuterShellCutterBoundsBeforeManifold(cutter, blankBounds)
+  }
 
   const cutterMesh = new Mesh({
     numProp: cutter.numProp ?? 3,
@@ -117,7 +136,7 @@ function createCutterManifold(wasm, cutter, timings) {
   try {
     const cutterManifold = new Manifold(cutterMesh)
     status = cutterManifold.status?.() ?? 'NoError'
-    timings.cutterManifoldMs = nowMs() - t0
+    timings.cutterManifoldMs = (timings.cutterManifoldMs ?? 0) + (nowMs() - t0)
     if (status !== 'NoError') {
       cutterManifold.delete?.()
       const error = new wasm.ManifoldError(status)
@@ -130,7 +149,7 @@ function createCutterManifold(wasm, cutter, timings) {
     }
     return cutterManifold
   } catch (error) {
-    timings.cutterManifoldMs = nowMs() - t0
+    timings.cutterManifoldMs = (timings.cutterManifoldMs ?? 0) + (nowMs() - t0)
     if (!error.diagnostics) {
       error.diagnostics = {
         ...cutter.diagnostics,
@@ -140,6 +159,93 @@ function createCutterManifold(wasm, cutter, timings) {
     }
     throw error
   }
+}
+
+function resolveDeferredOuterShellCutter(cutter, timings, jobId, trace = null) {
+  const cacheKey = cutter.normalizedCacheKey
+  if (cacheKey && outerShellNormalizedCache.has(cacheKey)) {
+    timings.outerShellCacheHit = true
+    const cached = outerShellNormalizedCache.get(cacheKey)
+    return {
+      numProp: cached.numProp,
+      vertProperties: cached.vertProperties,
+      triVerts: cached.triVerts,
+      diagnostics: cached.diagnostics ?? null,
+      objectName: cutter.objectName ?? null,
+    }
+  }
+
+  timings.outerShellCacheHit = false
+  if (activeJobId != null && activeJobId !== jobId) {
+    return { cancelled: true }
+  }
+
+  emitWorkerStage(trace, 'outer-shell-start')
+  const stageTimings = {}
+  const outerShellT0 = nowMs()
+  let prepared
+  try {
+    prepared = resolveOuterShellCutterFromRaw(cutter, stageTimings)
+  } catch (error) {
+    emitWorkerStage(trace, 'outer-shell-complete', {
+      success: false,
+      error,
+    })
+    if (!error.objectName && cutter.objectName) {
+      error.objectName = cutter.objectName
+    }
+    throw error
+  }
+  timings.outerShellPrepMs = nowMs() - outerShellT0
+  timings.outerShellStageTimings = stageTimings
+  emitWorkerStage(trace, 'outer-shell-complete')
+
+  if (activeJobId != null && activeJobId !== jobId) {
+    return { cancelled: true }
+  }
+
+  const normalized = {
+    numProp: prepared.numProp,
+    vertProperties: prepared.vertProperties,
+    triVerts: prepared.triVerts,
+    diagnostics: prepared.diagnostics ?? null,
+    objectName: cutter.objectName ?? null,
+  }
+
+  if (cacheKey) {
+    outerShellNormalizedCache.set(cacheKey, {
+      ...copyMesh(normalized),
+      diagnostics: normalized.diagnostics,
+    })
+  }
+
+  return normalized
+}
+
+function prepareCutterInput(cutter, timings, jobId, trace = null) {
+  if (!cutter.deferOuterShell) {
+    return cutter
+  }
+
+  const unplaced = {
+    vertProperties: cutter.vertProperties,
+    triVerts: cutter.triVerts,
+    flipWinding: cutter.flipWinding ?? false,
+    normalizedCacheKey: cutter.normalizedCacheKey ?? null,
+    objectName: cutter.objectName ?? null,
+    fileSizeBytes: cutter.fileSizeBytes ?? null,
+  }
+
+  const resolved = resolveDeferredOuterShellCutter(unplaced, timings, jobId, trace)
+  if (resolved?.cancelled) {
+    return { cancelled: true }
+  }
+
+  if (cutter.placement) {
+    return applyPlacementToCutterMesh(resolved, cutter.placement)
+  }
+
+  return resolved
 }
 
 function createBlockManifold(wasm, block) {
@@ -209,7 +315,7 @@ function createCombinedCutterManifold(
   wasm,
   cutters,
   timings,
-  { blockManifold = null, skipNonIntersecting = false } = {},
+  { blockManifold = null, blankBlock = null, skipNonIntersecting = false, jobId = null, trace = null } = {},
 ) {
   if (!cutters?.length) {
     throw new Error('No cutter meshes provided.')
@@ -222,7 +328,17 @@ function createCombinedCutterManifold(
     const cutter = cutters[index]
     let cutterManifold = null
     try {
-      cutterManifold = createCutterManifold(wasm, cutter, timings)
+      const preparedCutter = prepareCutterInput(
+        cutter,
+        timings,
+        jobId ?? activeJobId,
+        trace,
+      )
+      if (preparedCutter?.cancelled) {
+        return { cancelled: true }
+      }
+
+      cutterManifold = createCutterManifold(wasm, preparedCutter, timings, blankBlock)
       if (cutterManifold.isEmpty()) {
         throw new Error(
           `Cutter mesh is empty after Manifold import (${cutter.objectName ?? `object ${index + 1}`}).`,
@@ -376,8 +492,8 @@ function runBooleanCutout(
       cutterList,
       timings,
       skipNonIntersectingCutters
-        ? { blockManifold, skipNonIntersecting: true }
-        : {},
+        ? { blockManifold, blankBlock: block, skipNonIntersecting: true, jobId, trace }
+        : { blankBlock: block, jobId, trace },
     )
     timings.cutterUnionMs = nowMs() - unionT0
     lastCompletedStage = 'cutter-build-complete'

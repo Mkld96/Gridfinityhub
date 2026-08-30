@@ -111,6 +111,8 @@ export function serializeProjectDocument({
   snapAlignmentEnabled,
   moveSelectionTogether,
   accurateBackgroundModel,
+  autoCutoutUpdate,
+  ignoreInternalCavities = false,
   projectName,
 }) {
   const encodedGeometryByAssetId = new Map()
@@ -134,6 +136,8 @@ export function serializeProjectDocument({
       snapAlignmentEnabled: snapAlignmentEnabled !== false,
       moveSelectionTogether: moveSelectionTogether === true,
       accurateBackgroundModel: accurateBackgroundModel !== false,
+      autoCutoutUpdate: autoCutoutUpdate !== false,
+      ignoreInternalCavities: ignoreInternalCavities === true,
     },
   }
 }

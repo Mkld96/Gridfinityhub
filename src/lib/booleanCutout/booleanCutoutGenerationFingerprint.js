@@ -39,6 +39,7 @@ export function buildBooleanCutoutGenerationFingerprint({
   devUndersideHeightScale,
   devUndersideVerticalDistribution,
   devSlopeInsetPerSide,
+  ignoreInternalCavities = false,
 }) {
   const enabledObjects = (cutoutObjects ?? [])
     .filter((object) => object.enabled !== false)
@@ -47,6 +48,7 @@ export function buildBooleanCutoutGenerationFingerprint({
 
   return JSON.stringify({
     blankGenerator: GRIDFINITY_BLANK_GENERATOR,
+    ignoreInternalCavities: ignoreInternalCavities === true,
     undersideStyle: devUndersideStyle ?? null,
     exteriorFootprintProfile: devExteriorFootprintProfile ?? null,
     undersideHeightScale: devUndersideHeightScale ?? null,
@@ -71,6 +73,7 @@ export function buildCutoutGenerationFingerprintContext({
   devUndersideHeightScale,
   devUndersideVerticalDistribution,
   devSlopeInsetPerSide,
+  ignoreInternalCavities = false,
 }) {
   const blankDevOptions = resolveBlankDevOptions({
     devToolsEnabled,
@@ -89,6 +92,7 @@ export function buildCutoutGenerationFingerprintContext({
     devUndersideHeightScale: blankDevOptions.undersideHeightScale,
     devUndersideVerticalDistribution: blankDevOptions.undersideVerticalDistribution,
     devSlopeInsetPerSide: blankDevOptions.slopeInsetPerSide,
+    ignoreInternalCavities,
   })
 }
 
@@ -131,4 +135,44 @@ export function isBooleanCutoutResultStale(storedFingerprint, currentFingerprint
     return true
   }
   return storedFingerprint !== currentFingerprint
+}
+
+/**
+ * Blank-only portion of a generation fingerprint — grid size and blank dev options.
+ */
+export function extractBlankSettingsGenerationFingerprint(generationFingerprint) {
+  if (!generationFingerprint) {
+    return null
+  }
+
+  try {
+    const parsed = JSON.parse(generationFingerprint)
+    return JSON.stringify({
+      blankGenerator: parsed.blankGenerator,
+      undersideStyle: parsed.undersideStyle ?? null,
+      exteriorFootprintProfile: parsed.exteriorFootprintProfile ?? null,
+      undersideHeightScale: parsed.undersideHeightScale ?? null,
+      undersideVerticalDistribution: parsed.undersideVerticalDistribution ?? null,
+      slopeInsetPerSide: parsed.slopeInsetPerSide ?? null,
+      gridX: parsed.gridX,
+      gridY: parsed.gridY,
+      previewWallHeightMm: parsed.previewWallHeightMm,
+    })
+  } catch {
+    return null
+  }
+}
+
+export function hasBlankSettingsGenerationFingerprintChanged(
+  exactResultFingerprint,
+  currentCutoutFingerprint,
+) {
+  const exactBlank = extractBlankSettingsGenerationFingerprint(exactResultFingerprint)
+  const currentBlank = extractBlankSettingsGenerationFingerprint(
+    currentCutoutFingerprint,
+  )
+  if (exactBlank == null || currentBlank == null) {
+    return false
+  }
+  return exactBlank !== currentBlank
 }

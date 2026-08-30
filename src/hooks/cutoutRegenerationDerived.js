@@ -9,7 +9,11 @@ export function computeIsCutoutStale({
   generationFingerprint,
   storedFingerprint,
   hasAuthoritativeGeometry,
+  cutoutRequired = true,
 }) {
+  if (!cutoutRequired) {
+    return false
+  }
   if (!cutoutObjects?.length || !generationFingerprint) {
     return false
   }
@@ -17,6 +21,16 @@ export function computeIsCutoutStale({
     return true
   }
   return isBooleanCutoutResultStale(storedFingerprint, generationFingerprint)
+}
+
+export function computeCutoutNeedsUpdate({
+  isCutoutStale,
+  cutoutRequired = true,
+}) {
+  if (!cutoutRequired) {
+    return false
+  }
+  return Boolean(isCutoutStale)
 }
 
 /**

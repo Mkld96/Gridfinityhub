@@ -1,4 +1,5 @@
 import { GeometryMode } from './geometryMode.js'
+import { hasBlankSettingsGenerationFingerprintChanged } from './booleanCutoutGenerationFingerprint.js'
 
 /**
  * Authoritative editor bin render source.
@@ -61,12 +62,17 @@ export function getEditorBinRenderSource({
   currentCutoutFingerprint = null,
   exactResultStale = false,
   isGenerating = false,
+  cutoutRequired = true,
 } = {}) {
   if (enabledObjectCount >= 2) {
     return 'multi-blank'
   }
 
   if (enabledObjectCount === 1) {
+    if (cutoutRequired === false) {
+      return 'single-blank'
+    }
+
     const isCurrent =
       exactResultIsCurrent != null
         ? Boolean(exactResultIsCurrent)
@@ -82,6 +88,14 @@ export function getEditorBinRenderSource({
     }
 
     if (isUsableBinGeometry(exactResultGeometry) && !isCurrent) {
+      if (
+        hasBlankSettingsGenerationFingerprintChanged(
+          exactResultFingerprint,
+          currentCutoutFingerprint,
+        )
+      ) {
+        return 'single-blank'
+      }
       return 'single-retained-exact'
     }
 
@@ -392,6 +406,7 @@ export function buildEditorBinRenderPolicyReport({
   geometryMode = GeometryMode.INTERACTIVE,
   generationFailed = false,
   scene = null,
+  cutoutRequired = true,
 } = {}) {
   const exactResultExists = isUsableBinGeometry(exactResultGeometry)
   const blankGeometryExists = isUsableBinGeometry(blankGeometry)
@@ -416,6 +431,7 @@ export function buildEditorBinRenderPolicyReport({
     currentCutoutFingerprint,
     exactResultStale: isExactOutOfDate,
     isGenerating,
+    cutoutRequired,
   })
   const retainedFromExactResult = selectedRenderSource === 'single-retained-exact'
   const retainedGeometryUuid =

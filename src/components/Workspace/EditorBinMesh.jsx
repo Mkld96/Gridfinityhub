@@ -84,11 +84,14 @@ function EditorBinMesh({
   enabledObjectCount = 0,
   blankGeometry = null,
   exactGeometry = null,
+  exactResultFingerprint = null,
+  currentCutoutFingerprint = null,
   exactResultIsCurrent = false,
   exactResultStale = false,
   isGenerating = false,
   isUpdatingBlank = false,
   useInstantCutoutMask = false,
+  cutoutRequired = true,
 }) {
   recordBinRender()
 
@@ -102,15 +105,21 @@ function EditorBinMesh({
         enabledObjectCount,
         exactResultGeometry: exactGeometry,
         exactResultIsCurrent,
+        exactResultFingerprint,
+        currentCutoutFingerprint,
         exactResultStale,
         isGenerating,
+        cutoutRequired,
       }),
     [
       enabledObjectCount,
       exactGeometry,
       exactResultIsCurrent,
+      exactResultFingerprint,
+      currentCutoutFingerprint,
       exactResultStale,
       isGenerating,
+      cutoutRequired,
     ],
   )
 

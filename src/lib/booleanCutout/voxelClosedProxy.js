@@ -1,5 +1,9 @@
 import * as THREE from 'three'
 import { ConvexGeometry } from 'three/examples/jsm/geometries/ConvexGeometry.js'
+import {
+  analyzeVoxelShellTopology,
+} from './voxelMeshTopology.js'
+import { meshFromSolidMarchingCubes } from './voxelMarchingCubes.js'
 
 const _v0 = new THREE.Vector3()
 const _v1 = new THREE.Vector3()
@@ -48,10 +52,18 @@ function pointTriangleDistance(point, a, b, c) {
   return _point.distanceTo(point)
 }
 
-function markSurfaceVoxels(grid, geometry, gridInfo, cellSize) {
+function markSurfaceVoxels(
+  grid,
+  geometry,
+  gridInfo,
+  cellSize,
+  { surfaceThresholdFactor = 0.75, stageTimings = null } = {},
+) {
   const position = geometry.attributes.position
   const index = geometry.getIndex()
   const triangleCount = index ? index.count / 3 : position.count / 3
+  const threshold = cellSize * surfaceThresholdFactor
+  let rasterizationCellTests = 0
 
   for (let tri = 0; tri < triangleCount; tri += 1) {
     const ia = index ? index.getX(tri * 3) : tri * 3
@@ -63,11 +75,11 @@ function markSurfaceVoxels(grid, geometry, gridInfo, cellSize) {
     _v2.fromBufferAttribute(position, ic).sub(gridInfo.origin)
 
     const bounds = triangleBounds(_v0, _v1, _v2, gridInfo, cellSize, gridInfo.ny, gridInfo.nz)
-    const threshold = cellSize * 0.75
 
     for (let x = bounds.minX; x <= bounds.maxX; x += 1) {
       for (let y = bounds.minY; y <= bounds.maxY; y += 1) {
         for (let z = bounds.minZ; z <= bounds.maxZ; z += 1) {
+          rasterizationCellTests += 1
           _point.set(
             (x + 0.5) * cellSize,
             (y + 0.5) * cellSize,
@@ -80,6 +92,11 @@ function markSurfaceVoxels(grid, geometry, gridInfo, cellSize) {
         }
       }
     }
+  }
+
+  if (stageTimings) {
+    stageTimings.rasterizationCellTests = rasterizationCellTests
+    stageTimings.rasterizationTriangleCount = triangleCount
   }
 }
 
@@ -220,123 +237,19 @@ function countSolid(solid) {
   return count
 }
 
-function meshFromSolidVoxels(solid, gridInfo, cellSize) {
-  const positions = []
-  const indices = []
-  const vertexIndex = new Map()
-
-  function addVertex(x, y, z) {
-    const key = `${x},${y},${z}`
-    if (vertexIndex.has(key)) {
-      return vertexIndex.get(key)
+function applyDilationPolicy(grid, solid, gridInfo, policy) {
+  if (policy === 'always') {
+    if (countSolid(solid) < 8) {
+      return dilateGrid(grid, gridInfo, 2)
     }
-    positions.push(
-      gridInfo.origin.x + x * cellSize,
-      gridInfo.origin.y + y * cellSize,
-      gridInfo.origin.z + z * cellSize,
-    )
-    const index = positions.length / 3 - 1
-    vertexIndex.set(key, index)
-    return index
+    return dilateGrid(solid, gridInfo, 1)
   }
 
-  function pushFace(x, y, z, axis, direction) {
-    const corners =
-      axis === 'x'
-        ? direction > 0
-          ? [
-              [x + 1, y, z],
-              [x + 1, y + 1, z],
-              [x + 1, y + 1, z + 1],
-              [x + 1, y, z + 1],
-            ]
-          : [
-              [x, y, z + 1],
-              [x, y + 1, z + 1],
-              [x, y + 1, z],
-              [x, y, z],
-            ]
-        : axis === 'y'
-          ? direction > 0
-            ? [
-                [x, y + 1, z],
-                [x + 1, y + 1, z],
-                [x + 1, y + 1, z + 1],
-                [x, y + 1, z + 1],
-              ]
-            : [
-                [x, y, z + 1],
-                [x + 1, y, z + 1],
-                [x + 1, y, z],
-                [x, y, z],
-              ]
-          : direction > 0
-            ? [
-                [x, y, z + 1],
-                [x + 1, y, z + 1],
-                [x + 1, y + 1, z + 1],
-                [x, y + 1, z + 1],
-              ]
-            : [
-                [x + 1, y + 1, z],
-                [x + 1, y, z],
-                [x, y, z],
-                [x, y + 1, z],
-              ]
-
-    const a = addVertex(...corners[0])
-    const b = addVertex(...corners[1])
-    const c = addVertex(...corners[2])
-    const d = addVertex(...corners[3])
-    if (direction > 0) {
-      indices.push(a, b, c, a, c, d)
-    } else {
-      indices.push(a, c, b, a, d, c)
-    }
+  // selective / none: only dilate degenerate solids; watertight models need no padding
+  if (countSolid(solid) < 8) {
+    return dilateGrid(grid, gridInfo, 2)
   }
-
-  function isSolid(x, y, z) {
-    if (x < 0 || y < 0 || z < 0 || x >= gridInfo.nx || y >= gridInfo.ny || z >= gridInfo.nz) {
-      return false
-    }
-    return Boolean(solid[index3(x, y, z, gridInfo.ny, gridInfo.nz)])
-  }
-
-  for (let x = 0; x < gridInfo.nx; x += 1) {
-    for (let y = 0; y < gridInfo.ny; y += 1) {
-      for (let z = 0; z < gridInfo.nz; z += 1) {
-        if (!isSolid(x, y, z)) {
-          continue
-        }
-        if (!isSolid(x - 1, y, z)) {
-          pushFace(x, y, z, 'x', -1)
-        }
-        if (!isSolid(x + 1, y, z)) {
-          pushFace(x, y, z, 'x', 1)
-        }
-        if (!isSolid(x, y - 1, z)) {
-          pushFace(x, y, z, 'y', -1)
-        }
-        if (!isSolid(x, y + 1, z)) {
-          pushFace(x, y, z, 'y', 1)
-        }
-        if (!isSolid(x, y, z - 1)) {
-          pushFace(x, y, z, 'z', -1)
-        }
-        if (!isSolid(x, y, z + 1)) {
-          pushFace(x, y, z, 'z', 1)
-        }
-      }
-    }
-  }
-
-  const geometry = new THREE.BufferGeometry()
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
-  geometry.setIndex(indices)
-  geometry.computeVertexNormals()
-  geometry.computeBoundingBox()
-  geometry.computeBoundingSphere()
-  return geometry
+  return solid
 }
 
 function buildConvexHullProxy(sourceGeometry) {
@@ -351,13 +264,25 @@ function buildConvexHullProxy(sourceGeometry) {
 }
 
 /**
- * Build a closed editor-only proxy from tolerant baked source geometry.
+ * Build a voxel exterior solid from triangle soup by flood-filling exterior air.
+ * Enclosed internal cavities become solid; concave exterior shape is preserved.
  */
-export function buildVoxelClosedProxy(sourceGeometry, { resolution = 40 } = {}) {
+export function buildVoxelExteriorSolidGeometry(
+  sourceGeometry,
+  {
+    resolution = 40,
+    allowConvexFallback = true,
+    surfaceThresholdFactor = 0.75,
+    dilationPolicy = 'always',
+    smoothSdf = false,
+    smoothPasses = 0,
+    stageTimings = null,
+  } = {},
+) {
   sourceGeometry.computeBoundingBox()
   const box = sourceGeometry.boundingBox
   if (!box) {
-    throw new Error('Missing bounding box for voxel proxy.')
+    throw new Error('Missing bounding box for voxel exterior solid.')
   }
 
   const size = new THREE.Vector3()
@@ -375,33 +300,76 @@ export function buildVoxelClosedProxy(sourceGeometry, { resolution = 40 } = {}) 
     nz: Math.max(4, Math.ceil((size.z + padding * 2) / cellSize)),
   }
 
-  const localGeometry = sourceGeometry.clone()
-  const positions = localGeometry.attributes.position
-  for (let i = 0; i < positions.count; i += 1) {
-    _v0.fromBufferAttribute(positions, i).sub(origin)
-    positions.setXYZ(i, _v0.x, _v0.y, _v0.z)
+  if (stageTimings) {
+    stageTimings.voxelResolution = resolution
+    stageTimings.voxelCellSizeMm = cellSize
+    stageTimings.voxelCount = gridInfo.nx * gridInfo.ny * gridInfo.nz
+    stageTimings.surfaceThresholdFactor = surfaceThresholdFactor
+    stageTimings.dilationPolicy = dilationPolicy
   }
-  positions.needsUpdate = true
 
+  const localGeometry = sourceGeometry.clone()
   let grid = new Uint8Array(gridInfo.nx * gridInfo.ny * gridInfo.nz)
-  markSurfaceVoxels(grid, localGeometry, gridInfo, cellSize)
+
+  const surfaceT0 = performance.now()
+  markSurfaceVoxels(grid, localGeometry, gridInfo, cellSize, {
+    surfaceThresholdFactor,
+    stageTimings,
+  })
+  if (stageTimings) {
+    stageTimings.voxelSurfaceMarkingMs = performance.now() - surfaceT0
+  }
   localGeometry.dispose()
 
+  const floodT0 = performance.now()
   const exterior = floodFillExterior(grid, gridInfo)
-  let solid = solidFromExterior(grid, exterior, gridInfo)
-
-  if (countSolid(solid) < 8) {
-    solid = dilateGrid(grid, gridInfo, 2)
-  } else {
-    solid = dilateGrid(solid, gridInfo, 1)
+  if (stageTimings) {
+    stageTimings.exteriorFloodFillMs = performance.now() - floodT0
   }
 
-  const geometry = meshFromSolidVoxels(solid, gridInfo, cellSize)
+  let solid = solidFromExterior(grid, exterior, gridInfo)
+  solid = applyDilationPolicy(grid, solid, gridInfo, dilationPolicy)
+
+  const extractT0 = performance.now()
+  let geometry = meshFromSolidMarchingCubes(solid, gridInfo, cellSize, {
+    smoothSdf,
+    smoothPasses,
+  })
+  if (stageTimings) {
+    stageTimings.voxelMeshExtractionMs = performance.now() - extractT0
+    stageTimings.voxelMeshExtractionMethod = 'sdf-marching-cubes'
+    stageTimings.sdfSmoothingMethod =
+      geometry.userData.sdfSmoothingMethod ?? 'none'
+    stageTimings.sdfSmoothingIterations =
+      geometry.userData.sdfSmoothingIterations ?? 0
+    stageTimings.voxelShellTopology = analyzeVoxelShellTopology(geometry)
+    stageTimings.outerShellSolidOrientationFlipped =
+      geometry.userData.solidOrientation?.flippedTriangleWinding ?? false
+    stageTimings.outerShellSignedVolumeMm3 =
+      geometry.userData.solidOrientation?.signedVolumeMm3 ?? null
+  }
   if (geometry.attributes.position.count < 12) {
     geometry.dispose()
-    return buildConvexHullProxy(sourceGeometry)
+    if (allowConvexFallback) {
+      return buildConvexHullProxy(sourceGeometry)
+    }
+    const error = new Error(
+      'Could not derive an outer-shell solid from this mesh.',
+    )
+    error.code = 'OUTER_SHELL_SOLIDIFICATION_FAILED'
+    throw error
   }
   return geometry
+}
+
+/**
+ * Build a closed editor-only proxy from tolerant baked source geometry.
+ */
+export function buildVoxelClosedProxy(sourceGeometry, { resolution = 40 } = {}) {
+  return buildVoxelExteriorSolidGeometry(sourceGeometry, {
+    resolution,
+    allowConvexFallback: true,
+  })
 }
 
 export function buildConvexFallbackProxy(sourceGeometry) {

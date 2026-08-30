@@ -112,3 +112,15 @@ export function computeCutoutOverlapSummary(jobInput) {
     blankBounds,
   }
 }
+
+export function isCutoutRequiredFromOverlapSummary(summary) {
+  return Boolean(
+    summary?.boundsOverlap &&
+      Number.isFinite(summary.intersectionVolume) &&
+      summary.intersectionVolume > 0,
+  )
+}
+
+export function isCutoutRequiredFromJobInput(jobInput) {
+  return isCutoutRequiredFromOverlapSummary(computeCutoutOverlapSummary(jobInput))
+}

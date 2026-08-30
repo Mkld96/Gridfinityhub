@@ -80,6 +80,7 @@ export async function runExactExportJob(snapshot, callbacks = {}) {
     binPreviewBase: previewForPlacement,
     onCutterProgress,
     onCutterPrepared,
+    ignoreInternalCavities: snapshot.ignoreInternalCavities === true,
   })
 
   onProgress?.({ phase: 'combining-cutters' })

@@ -67,6 +67,7 @@ function Scene3D({
   instantPreviewStatusByObjectId = {},
   exactCutterRefreshKey = 0,
   isCutoutStale = false,
+  cutoutRequired = true,
   geometryMode = GeometryMode.INTERACTIVE,
 }) {
   const [stencilSupported, setStencilSupportedState] = useState(
@@ -277,11 +278,14 @@ function Scene3D({
               enabledObjectCount={enabledObjectCount}
               blankGeometry={blankRenderGeometry}
               exactGeometry={booleanCutoutRenderGeometry}
+              exactResultFingerprint={exactResultFingerprint}
+              currentCutoutFingerprint={currentCutoutFingerprint}
               exactResultIsCurrent={exactResultIsCurrent}
               exactResultStale={isCutoutStale}
               isGenerating={geometryMode === GeometryMode.GENERATING_EXACT}
               isUpdatingBlank={isUpdatingBlank}
               useInstantCutoutMask={shouldMountInstantCutoutsActive}
+              cutoutRequired={cutoutRequired}
             />
           </group>
           <AlignmentGuides />

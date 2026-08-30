@@ -81,6 +81,8 @@ export function useProjectPersistence({
   snapAlignmentEnabled,
   moveSelectionTogether,
   accurateBackgroundModel,
+  autoCutoutUpdate,
+  ignoreInternalCavities = false,
   isInitializingUploadRef,
   uploadBooleanReadinessRef = null,
   projectNameRef,
@@ -92,6 +94,8 @@ export function useProjectPersistence({
   setSnapAlignmentEnabled,
   setMoveSelectionTogether,
   setAccurateBackgroundModel,
+  setAutoCutoutUpdate,
+  setIgnoreInternalCavities,
   setCameraFitRevision,
   releaseOwnedObjectResources,
   onProjectRestored,
@@ -179,6 +183,8 @@ export function useProjectPersistence({
         snapAlignmentEnabled,
         moveSelectionTogether,
         accurateBackgroundModel,
+        autoCutoutUpdate,
+        ignoreInternalCavities,
         projectName,
       })
 
@@ -211,6 +217,8 @@ export function useProjectPersistence({
     }
   }, [
     accurateBackgroundModel,
+    autoCutoutUpdate,
+    ignoreInternalCavities,
     autoGridSizeEnabled,
     clearStatus,
     cutoutObjects,
@@ -246,6 +254,8 @@ export function useProjectPersistence({
       setSnapAlignmentEnabled(restored.snapAlignmentEnabled)
       setMoveSelectionTogether(restored.moveSelectionTogether)
       setAccurateBackgroundModel(restored.accurateBackgroundModel)
+      setAutoCutoutUpdate(restored.autoCutoutUpdate)
+      setIgnoreInternalCavities(restored.ignoreInternalCavities)
       setSelectedObjectId(restored.selectedObjectId)
       setSelectedObjectIds(restored.selectedObjectIds)
       setCameraFitRevision((value) => value + 1)
@@ -265,6 +275,8 @@ export function useProjectPersistence({
       onProjectRestored,
       releaseOwnedObjectResources,
       setAccurateBackgroundModel,
+      setAutoCutoutUpdate,
+      setIgnoreInternalCavities,
       setAutoGridSizeEnabled,
       setCameraFitRevision,
       setCutoutObjects,
@@ -307,6 +319,8 @@ export function useProjectPersistence({
         snapAlignmentEnabled,
         moveSelectionTogether,
         accurateBackgroundModel,
+        autoCutoutUpdate,
+        ignoreInternalCavities,
         projectName,
         savedFingerprint: savedFingerprintRef.current,
       }
@@ -330,6 +344,8 @@ export function useProjectPersistence({
           setSnapAlignmentEnabled(rollbackSnapshot.snapAlignmentEnabled)
           setMoveSelectionTogether(rollbackSnapshot.moveSelectionTogether)
           setAccurateBackgroundModel(rollbackSnapshot.accurateBackgroundModel)
+          setAutoCutoutUpdate(rollbackSnapshot.autoCutoutUpdate)
+          setIgnoreInternalCavities(rollbackSnapshot.ignoreInternalCavities)
           setSelectedObjectId(rollbackSnapshot.selectedObjectId)
           setSelectedObjectIds(rollbackSnapshot.selectedObjectIds)
           setProjectName(rollbackSnapshot.projectName)
@@ -355,6 +371,8 @@ export function useProjectPersistence({
     },
     [
       accurateBackgroundModel,
+      autoCutoutUpdate,
+      ignoreInternalCavities,
       autoGridSizeEnabled,
       clearStatus,
       commitProjectRestore,

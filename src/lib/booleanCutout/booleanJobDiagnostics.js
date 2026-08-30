@@ -201,6 +201,8 @@ export function logBooleanJobFailed({
     stage,
     errorName: resolvedName,
     errorMessage: resolvedMessage,
+    errorCode: error?.code ?? null,
+    boundaryDiagnostics: error?.boundaryDiagnostics ?? null,
     stackTop: resolvedStack,
     blankCacheKey: blankCacheKey ?? null,
     objectId: objectId ?? null,

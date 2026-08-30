@@ -23,6 +23,7 @@ import { clearNormalizedCutterCacheForModel } from '../lib/booleanCutout/normali
 import { clearDisplayCutterGeometryForModel } from '../lib/booleanCutout/displayCutterGeometry.js'
 import { clearDisplayGeometryCacheForModel } from '../lib/modelOrientation/displayGeometryCache.js'
 import { formatBooleanCutoutFailure } from '../lib/booleanCutout/formatBooleanCutoutFailure.js'
+import { CutterPreparationErrorCode } from '../lib/booleanCutout/cutterPreparationErrors.js'
 import { exportBooleanCutoutStl } from '../lib/booleanCutout/exportBooleanCutoutStl.js'
 import { formatExportCutterFailure } from '../lib/booleanCutout/formatExportCutterFailure.js'
 import { buildMultiObjectExportSnapshot } from '../lib/booleanCutout/buildMultiObjectExportSnapshot.js'
@@ -65,6 +66,7 @@ import {
   isInitialExactScheduleTrigger,
   resolveEditorSceneVisibility,
   resolveExactScheduleSkipReason,
+  shouldAllowAutomaticExactSchedule,
   shouldRunBackgroundExactGeneration,
 } from '../lib/booleanCutout/cutoutRegenerationPolicy.js'
 import {
@@ -122,9 +124,11 @@ import {
   hasInitialBooleanWorkerStarted,
 } from '../lib/performance/uploadCutoutPerf.js'
 import {
+  computeCutoutNeedsUpdate,
   computeHasValidCutoutResult,
   computeIsCutoutStale,
 } from './cutoutRegenerationDerived.js'
+import { computeCutoutRequired } from '../lib/booleanCutout/computeCutoutRequired.js'
 import {
   consumeFirstUploadSchedule,
   createUploadInitScheduleState,
@@ -183,6 +187,7 @@ function buildJobParams({
   devUndersideHeightScale,
   devUndersideVerticalDistribution,
   devSlopeInsetPerSide,
+  ignoreInternalCavities = false,
 }) {
   return {
     cutoutObjects,
@@ -193,6 +198,7 @@ function buildJobParams({
     devUndersideHeightScale,
     devUndersideVerticalDistribution,
     devSlopeInsetPerSide,
+    ignoreInternalCavities,
   }
 }
 
@@ -211,6 +217,8 @@ export function useCutoutRegeneration({
   isInitializingUploadRef,
   uploadBooleanReadinessRef = null,
   accurateBackgroundModel = true,
+  autoCutoutUpdate = true,
+  ignoreInternalCavities = false,
   historyCutoutSyncRef = null,
   centerModelRegenerationRef = null,
   pendingCenterOperationRef = null,
@@ -252,11 +260,15 @@ export function useCutoutRegeneration({
   const cutoutObjectsRef = useRef(cutoutObjects)
   const gridfinitySettingsRef = useRef(gridfinitySettings)
   const accurateBackgroundModelRef = useRef(accurateBackgroundModel)
+  const autoCutoutUpdateRef = useRef(autoCutoutUpdate)
+  const prevAutoCutoutUpdateRef = useRef(autoCutoutUpdate)
+  const ignoreInternalCavitiesRef = useRef(ignoreInternalCavities)
   const cutoutSessionKeyRef = useRef(cutoutSessionKey)
   const enabledObjectCountRef = useRef(0)
   const previousEnabledObjectCountRef = useRef(0)
   const prevAccurateBackgroundModelRef = useRef(accurateBackgroundModel)
   const scheduleBackgroundExactGenerationRef = useRef(null)
+  const applyNoCutoutRequiredStateRef = useRef(() => {})
   const consumedHistoryRevisionRef = useRef(0)
   const historyRegenerationContextRef = useRef(null)
   const pendingFirstUploadScheduleRef = useRef(createUploadInitScheduleState())
@@ -327,6 +339,8 @@ export function useCutoutRegeneration({
   cutoutObjectsRef.current = cutoutObjects
   gridfinitySettingsRef.current = gridfinitySettings
   accurateBackgroundModelRef.current = accurateBackgroundModel
+  autoCutoutUpdateRef.current = autoCutoutUpdate
+  ignoreInternalCavitiesRef.current = ignoreInternalCavities
   cutoutSessionKeyRef.current = cutoutSessionKey
 
   const setRegenDebounceKind = useCallback((kind) => {
@@ -352,6 +366,7 @@ export function useCutoutRegeneration({
       devUndersideHeightScale,
       devUndersideVerticalDistribution,
       devSlopeInsetPerSide,
+      ignoreInternalCavities,
     })
   }, [
     cutoutObjects,
@@ -364,9 +379,37 @@ export function useCutoutRegeneration({
     devUndersideVerticalDistribution,
     devSlopeInsetPerSide,
     devToolsEnabled,
+    ignoreInternalCavities,
   ])
 
   generationFingerprintRef.current = generationFingerprint
+
+  const cutoutRequired = useMemo(() => {
+    if (getEnabledCutoutObjects(cutoutObjects).length !== 1) {
+      return true
+    }
+    return computeCutoutRequired({
+      cutoutObjects,
+      gridfinitySettings,
+      devToolsEnabled,
+      devUndersideStyle,
+      devExteriorFootprintProfile,
+      devUndersideHeightScale,
+      devUndersideVerticalDistribution,
+      devSlopeInsetPerSide,
+      ignoreInternalCavities,
+    })
+  }, [
+    cutoutObjects,
+    gridfinitySettings,
+    devToolsEnabled,
+    devUndersideStyle,
+    devExteriorFootprintProfile,
+    devUndersideHeightScale,
+    devUndersideVerticalDistribution,
+    devSlopeInsetPerSide,
+    ignoreInternalCavities,
+  ])
 
   const isCutoutStale = useMemo(
     () =>
@@ -376,6 +419,7 @@ export function useCutoutRegeneration({
         storedFingerprint:
           exactResultFingerprint ?? storedFingerprintRef.current,
         hasAuthoritativeGeometry: Boolean(authoritativeRef.current),
+        cutoutRequired,
       }),
     [
       cutoutObjects,
@@ -384,7 +428,17 @@ export function useCutoutRegeneration({
       geometryMode,
       booleanCutoutRenderGeometry,
       cutoutSessionKey,
+      cutoutRequired,
     ],
+  )
+
+  const cutoutNeedsUpdate = useMemo(
+    () =>
+      computeCutoutNeedsUpdate({
+        isCutoutStale,
+        cutoutRequired,
+      }),
+    [isCutoutStale, cutoutRequired],
   )
 
   const hasValidCutoutResult = useMemo(
@@ -1073,6 +1127,7 @@ export function useCutoutRegeneration({
       devUndersideHeightScale,
       devUndersideVerticalDistribution,
       devSlopeInsetPerSide,
+      ignoreInternalCavities: ignoreInternalCavitiesRef.current,
     })
   }, [
     devExteriorFootprintProfile,
@@ -1156,6 +1211,12 @@ export function useCutoutRegeneration({
         jobInput = buildBooleanCutoutJobInput(jobParams)
         overlapSummary = computeCutoutOverlapSummary(jobInput)
       } catch (prepError) {
+        activeRequestIdRef.current = null
+        activeFingerprintRef.current = null
+        pendingFingerprintRef.current = null
+        clearInitialExactScheduleAcceptance()
+
+        const failure = formatBooleanCutoutFailure(prepError, prepError?.diagnostics)
         logProdCutoutFailed({
           requestId,
           stage: 'main-thread-prep',
@@ -1168,16 +1229,18 @@ export function useCutoutRegeneration({
           error: prepError,
           objectId: getEnabledCutoutObjects(objects)[0]?.id ?? null,
         })
-        setGeometryMode(GeometryMode.ERROR)
-        setCutoutError(
-          prepError instanceof Error
-            ? prepError.message
-            : 'Could not prepare boolean cutout input.',
+        setCutoutError(failure)
+        setDevUndersideFlushDiagnostics(null)
+        setGeometryMode(
+          prepError?.code === CutterPreparationErrorCode.OUTER_SHELL_TOO_COMPLEX ||
+            authoritativeRef.current
+            ? GeometryMode.INTERACTIVE
+            : GeometryMode.ERROR,
         )
         syncLifecycleSnapshot({
           resultAccepted: false,
           resultRejectedReason: 'main-thread-prep-failed',
-          exactResultExists: false,
+          exactResultExists: Boolean(authoritativeRef.current),
           exactResultValid: false,
           stopReason: 'main-thread-prep-failed',
         })
@@ -1255,45 +1318,48 @@ export function useCutoutRegeneration({
       }
 
       if (
-        trigger === 'upload-init-complete' &&
         overlapSummary &&
         !overlapSummary.boundsOverlap
       ) {
+        if (trigger === 'export-immediate') {
+          activeRequestIdRef.current = null
+          activeFingerprintRef.current = null
+          pendingFingerprintRef.current = null
+          return false
+        }
+
         logBooleanJobFailed({
           requestId,
           trigger,
           stage: 'overlap-check',
-          errorName: 'InitialCutterBlankNoOverlap',
-          errorMessage: 'Initial cutter and blank bounds do not overlap.',
+          errorName: 'CutterBlankNoOverlap',
+          errorMessage: 'Cutter and blank bounds do not overlap.',
           blankCacheKey,
           objectId: primaryObject?.id ?? null,
         })
         clearInitialExactScheduleAcceptance()
         recordBooleanRequestSuperseded({
           requestId,
-          reason: 'initial-cutter-blank-no-overlap',
+          reason: 'cutter-blank-no-overlap',
         })
-        syncLifecycleSnapshot({
-          resultRejectedReason: 'initial-cutter-blank-no-overlap',
-          stopReason: 'initial-cutter-blank-no-overlap',
-        })
-        prevFingerprintRef.current = storedFingerprintRef.current
-        activeFingerprintRef.current = null
-        logInitialUploadRegression({
-          phase: 'fresh-upload',
-          trigger,
-          requestId,
-          object: primaryObject,
-          binPreview: objectBinPlacement,
-          jobInput,
-          fingerprint,
-          scheduleAttempted: true,
-          scheduleAccepted: false,
-          workerStarted: false,
-          resultAccepted: false,
-          rejectionReason: 'initial-cutter-blank-no-overlap',
-        })
-        return false
+        applyNoCutoutRequiredStateRef.current()
+        if (trigger === 'upload-init-complete') {
+          logInitialUploadRegression({
+            phase: 'fresh-upload',
+            trigger,
+            requestId,
+            object: primaryObject,
+            binPreview: objectBinPlacement,
+            jobInput,
+            fingerprint,
+            scheduleAttempted: true,
+            scheduleAccepted: false,
+            workerStarted: false,
+            resultAccepted: false,
+            rejectionReason: 'cutter-blank-no-overlap',
+          })
+        }
+        return true
       }
 
       if (trigger === 'upload-init-complete') {
@@ -1333,6 +1399,7 @@ export function useCutoutRegeneration({
       activeFingerprintRef.current = fingerprint
 
       setGeometryMode(GeometryMode.GENERATING_EXACT)
+      setCutoutError(null)
       activeRequestIdRef.current = requestId
 
       try {
@@ -1633,6 +1700,39 @@ export function useCutoutRegeneration({
     )
   }, [])
 
+  const applyNoCutoutRequiredState = useCallback(() => {
+    cancelPendingDebounce()
+    clearDeferredCutout('no-cutout-required')
+    markActiveJobStale('no-cutout-required')
+    pendingFingerprintRef.current = null
+
+    if (authoritativeRef.current || renderGeometryRef.current) {
+      disposeCurrentResult()
+    }
+
+    enterInteractiveMode()
+    setCutoutError(null)
+    syncLifecycleSnapshot({
+      scheduleAttempted: true,
+      scheduleAccepted: false,
+      scheduleSkippedReason: 'no-cutout-required',
+      stopReason: 'no-cutout-required',
+      exactResultExists: false,
+      exactResultValid: false,
+      resultAccepted: false,
+      resultRejectedReason: 'no-cutout-required',
+    })
+  }, [
+    cancelPendingDebounce,
+    clearDeferredCutout,
+    disposeCurrentResult,
+    enterInteractiveMode,
+    markActiveJobStale,
+    syncLifecycleSnapshot,
+  ])
+
+  applyNoCutoutRequiredStateRef.current = applyNoCutoutRequiredState
+
   const applyCachedExactGeneration = useCallback(
     (fingerprint, trigger) => {
       const objects = cutoutObjectsRef.current
@@ -1841,6 +1941,20 @@ export function useCutoutRegeneration({
 
       const enabledCount = getEnabledCutoutObjects(objects).length
       const accurateBackground = accurateBackgroundModelRef.current
+      const cutoutRequiredNow =
+        enabledCount === 1
+          ? computeCutoutRequired({
+              cutoutObjects: objects,
+              gridfinitySettings: gridfinitySettingsRef.current,
+              devToolsEnabled,
+              devUndersideStyle,
+              devExteriorFootprintProfile,
+              devUndersideHeightScale,
+              devUndersideVerticalDistribution,
+              devSlopeInsetPerSide,
+              ignoreInternalCavities: ignoreInternalCavitiesRef.current,
+            })
+          : true
       const logBase = {
         trigger,
         caller,
@@ -1865,7 +1979,18 @@ export function useCutoutRegeneration({
         enabledObjectCount: enabledCount,
         accurateBackgroundModel: accurateBackground,
         editorInteracting: isEditorInteracting(),
+        cutoutRequired: cutoutRequiredNow,
       })
+      if (skipReason === 'no-cutout-required') {
+        applyNoCutoutRequiredState()
+        traceCenterModelScheduleIfNeeded(fingerprint, {
+          accepted: false,
+          deduplicated: false,
+          reason: skipReason,
+        })
+        logScheduleCutout({ ...logBase, skipped: skipReason })
+        return
+      }
       if (skipReason === 'no-enabled-objects') {
         syncLifecycleSnapshot({
           scheduleAttempted: true,
@@ -1910,6 +2035,30 @@ export function useCutoutRegeneration({
           stopReason: skipReason,
         })
         enterInteractiveMode()
+        return
+      }
+
+      if (
+        !shouldAllowAutomaticExactSchedule(
+          autoCutoutUpdateRef.current,
+          trigger,
+        )
+      ) {
+        traceCenterModelScheduleIfNeeded(fingerprint, {
+          accepted: false,
+          deduplicated: false,
+          reason: 'auto-cutout-update-disabled',
+        })
+        logScheduleCutout({
+          ...logBase,
+          skipped: 'auto-cutout-update-disabled',
+        })
+        syncLifecycleSnapshot({
+          scheduleAttempted: true,
+          scheduleAccepted: false,
+          scheduleSkippedReason: 'auto-cutout-update-disabled',
+          stopReason: 'auto-cutout-update-disabled',
+        })
         return
       }
 
@@ -2065,14 +2214,17 @@ export function useCutoutRegeneration({
         requestId: latestRequestIdRef.current + 1,
       })
 
-      if (trigger === 'upload-init-complete') {
+      if (trigger === 'upload-init-complete' || trigger === 'manual-update') {
         prevFingerprintRef.current = fingerprint
         pendingFingerprintRef.current = fingerprint
         recordSingleObjectSchedule()
         logCenterModelScheduleOutcome(fingerprint, {
           accepted: true,
           deduplicated: false,
-          reason: 'initial-immediate-start',
+          reason:
+            trigger === 'manual-update'
+              ? 'manual-immediate-start'
+              : 'initial-immediate-start',
         })
         startExactGenerationNow(trigger, fingerprint, `${caller}:immediate`)
         return
@@ -2156,11 +2308,18 @@ export function useCutoutRegeneration({
     },
     [
       applyCachedExactGeneration,
+      applyNoCutoutRequiredState,
       cancelPendingDebounce,
       clearDeferredCutout,
       deferCutoutUntilInteractionEnds,
       enterInteractiveMode,
       centerModelRegenerationRef,
+      devExteriorFootprintProfile,
+      devSlopeInsetPerSide,
+      devToolsEnabled,
+      devUndersideHeightScale,
+      devUndersideStyle,
+      devUndersideVerticalDistribution,
       isInitializingUploadRef,
       logCenterModelScheduleOutcome,
       markActiveJobStale,
@@ -2484,6 +2643,16 @@ export function useCutoutRegeneration({
     }
   }, [cancelPendingDebounce, markActiveJobStale, cutoutObjects, runGeneration])
 
+  const requestManualCutoutUpdate = useCallback(() => {
+    const fingerprint = generationFingerprintRef.current
+    const objects = cutoutObjectsRef.current
+    const enabledCount = getEnabledCutoutObjects(objects ?? []).length
+    if (enabledCount !== 1 || !fingerprint) {
+      return
+    }
+    scheduleBackgroundExactGeneration('manual-update', 'manual-update-button')
+  }, [scheduleBackgroundExactGeneration])
+
   const resetForNewModel = useCallback(() => {
     cancelPendingDebounce()
     markActiveJobStale('new-model')
@@ -2530,6 +2699,25 @@ export function useCutoutRegeneration({
       objectsSignatureRef.current = signature
     }
   }, [cutoutObjects, cancelPendingDebounce, disposeCurrentResult, markActiveJobStale])
+
+  useEffect(() => {
+    const previousAutoCutoutUpdate = prevAutoCutoutUpdateRef.current
+    prevAutoCutoutUpdateRef.current = autoCutoutUpdate
+
+    if (previousAutoCutoutUpdate === autoCutoutUpdate) {
+      return
+    }
+
+    if (previousAutoCutoutUpdate === false && autoCutoutUpdate === true) {
+      if (!uploadInitCompletedRef.current) {
+        return
+      }
+      scheduleBackgroundExactGeneration(
+        'fingerprint-change',
+        'auto-cutout-update-enabled',
+      )
+    }
+  }, [autoCutoutUpdate, scheduleBackgroundExactGeneration])
 
   useEffect(() => {
     const previousAccurateBackgroundModel = prevAccurateBackgroundModelRef.current
@@ -2607,6 +2795,11 @@ export function useCutoutRegeneration({
         return
       }
 
+      if (!autoCutoutUpdateRef.current) {
+        clearDeferredCutout('interaction-ended-auto-cutout-update-disabled')
+        return
+      }
+
       const geometryKey =
         generationFingerprintRef.current ?? deferred.geometryKey
 
@@ -2677,6 +2870,7 @@ export function useCutoutRegeneration({
         hasExactCutoutGeometry: Boolean(booleanCutoutRenderGeometry),
         exportInFlight: isExportInProgress(exportPhase),
         isExactAuthoritative: !isCutoutStale,
+        cutoutRequired,
       }),
     [
       cutoutObjects?.length,
@@ -2684,6 +2878,7 @@ export function useCutoutRegeneration({
       booleanCutoutRenderGeometry,
       exportPhase,
       isCutoutStale,
+      cutoutRequired,
     ],
   )
 
@@ -2692,8 +2887,13 @@ export function useCutoutRegeneration({
   const showBooleanCutoutResult = editorSceneVisibility.showExactCutout
 
   const cutoutStatusMessage = useMemo(() => {
-    if (geometryMode === GeometryMode.ERROR && cutoutError?.primary) {
-      return cutoutError.primary
+    if (cutoutError?.primary) {
+      return cutoutError.guidance
+        ? `${cutoutError.primary} ${cutoutError.guidance}`
+        : cutoutError.primary
+    }
+    if (geometryMode === GeometryMode.ERROR) {
+      return null
     }
     if (isUpdatingBlank && showEditorBlank) {
       return 'Updating bin…'
@@ -2703,6 +2903,7 @@ export function useCutoutRegeneration({
     geometryMode,
     isCutoutStale,
     cutoutError?.primary,
+    cutoutError?.guidance,
     enabledObjectCount,
     isUpdatingBlank,
     showEditorBlank,
@@ -2772,6 +2973,21 @@ export function useCutoutRegeneration({
     let exportGeometryToDispose = null
 
     try {
+      const cutoutRequiredForExport =
+        enabledObjects.length === 1
+          ? computeCutoutRequired({
+              cutoutObjects,
+              gridfinitySettings,
+              devToolsEnabled,
+              devUndersideStyle,
+              devExteriorFootprintProfile,
+              devUndersideHeightScale,
+              devUndersideVerticalDistribution,
+              devSlopeInsetPerSide,
+              ignoreInternalCavities: ignoreInternalCavitiesRef.current,
+            })
+          : true
+
       if (isMultiObjectExport) {
         const snapshot = buildMultiObjectExportSnapshot({
           cutoutObjects,
@@ -2787,6 +3003,7 @@ export function useCutoutRegeneration({
             ? devUndersideVerticalDistribution
             : null,
           devSlopeInsetPerSide: devToolsEnabled ? devSlopeInsetPerSide : null,
+          ignoreInternalCavities: ignoreInternalCavitiesRef.current,
         })
 
         logMultiExportStart(snapshot)
@@ -2865,11 +3082,49 @@ export function useCutoutRegeneration({
       }
 
       const needsFreshCutout =
-        isCutoutStale ||
-        geometryMode === GeometryMode.GENERATING_EXACT ||
-        geometryMode === GeometryMode.INTERACTIVE ||
-        geometryMode === GeometryMode.ERROR ||
-        !authoritativeRef.current
+        cutoutRequiredForExport &&
+        (isCutoutStale ||
+          geometryMode === GeometryMode.GENERATING_EXACT ||
+          geometryMode === GeometryMode.INTERACTIVE ||
+          geometryMode === GeometryMode.ERROR ||
+          !authoritativeRef.current)
+
+      if (!cutoutRequiredForExport) {
+        if (!blankRenderGeometry) {
+          setExportPhase(ExportPhase.FAILED)
+          setExportFeedback('The bin blank is not ready yet. Try again in a moment.')
+          setExportFeedbackTone('error')
+          return
+        }
+
+        setExportPhase(ExportPhase.VALIDATING)
+        const blankValidation = validateBooleanCutoutForExport(blankRenderGeometry)
+        if (!blankValidation.ok) {
+          logExportValidationDiagnostics(blankValidation, 'export')
+          setExportPhase(ExportPhase.FAILED)
+          setExportFeedback(formatExportValidationUserMessage(blankValidation))
+          setExportFeedbackTone('error')
+          return
+        }
+
+        setExportPhase(ExportPhase.BUILDING_STL)
+        await new Promise((resolve) => requestAnimationFrame(resolve))
+        setExportPhase(ExportPhase.DOWNLOADING)
+
+        const { filename } = exportBooleanCutoutStl({
+          authoritativeGeometry: blankRenderGeometry,
+          sourceFileName: primaryObject.sourceFileName,
+          gridX: gridfinitySettings.gridX,
+          gridY: gridfinitySettings.gridY,
+          multiObject: false,
+          projectName: projectNameRef?.current ?? null,
+        })
+
+        setExportPhase(ExportPhase.COMPLETE)
+        setExportFeedback(`Saved ${filename}`)
+        setExportFeedbackTone('success')
+        return
+      }
 
       if (needsFreshCutout) {
         setExportPhase(ExportPhase.PREPARING_CUTTERS)
@@ -2973,8 +3228,21 @@ export function useCutoutRegeneration({
     isCutoutStale,
     regenerateCutoutNow,
     cutoutObjects,
+    blankRenderGeometry,
     cancelPendingDebounce,
     markActiveJobStale,
+  ])
+
+  useEffect(() => {
+    if (enabledObjectCount !== 1 || cutoutRequired) {
+      return
+    }
+    applyNoCutoutRequiredState()
+  }, [
+    cutoutRequired,
+    enabledObjectCount,
+    generationFingerprint,
+    applyNoCutoutRequiredState,
   ])
 
   useEffect(() => {
@@ -2992,6 +3260,8 @@ export function useCutoutRegeneration({
   return {
     geometryMode,
     isCutoutStale,
+    cutoutNeedsUpdate,
+    cutoutRequired,
     hasValidCutoutResult,
     cutoutStatusMessage,
     cutoutError,
@@ -3018,6 +3288,7 @@ export function useCutoutRegeneration({
     exportStlLabel,
     handleExportStl,
     regenerateCutoutNow,
+    requestManualCutoutUpdate,
     scheduleBackgroundExactGeneration,
     completeUploadInitialization,
     setRegenDebounceKind,

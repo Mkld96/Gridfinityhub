@@ -429,6 +429,11 @@ export function generateBooleanCutout({
       triVerts: item.triVerts.slice(),
       diagnostics: item.diagnostics ?? null,
       objectName: item.objectName ?? item.diagnostics?.objectName ?? null,
+      deferOuterShell: item.deferOuterShell === true,
+      flipWinding: item.flipWinding === true,
+      normalizedCacheKey: item.normalizedCacheKey ?? null,
+      placement: item.placement ?? null,
+      fileSizeBytes: item.fileSizeBytes ?? null,
     }))
 
     const transferables = cuttersCopy.flatMap((item) => [

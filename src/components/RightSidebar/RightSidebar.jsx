@@ -1,6 +1,7 @@
 import ModelDimensions from '../LeftSidebar/ModelDimensions.jsx'
 import GridfinityRecommendation from '../LeftSidebar/GridfinityRecommendation.jsx'
 import ModelAnalysisStatus from './ModelAnalysisStatus.jsx'
+import CutoutUpdateControls from './CutoutUpdateControls.jsx'
 import '../sidebar-shared.css'
 import './RightSidebar.css'
 
@@ -12,6 +13,14 @@ export default function RightSidebar({
   statusTone = null,
   projectDirty = false,
   multiModelEditing = false,
+  autoCutoutUpdate = true,
+  onAutoCutoutUpdateChange,
+  ignoreInternalCavities = false,
+  onIgnoreInternalCavitiesChange,
+  cutoutNeedsUpdate = false,
+  cutoutRequired = true,
+  cutoutGenerating = false,
+  onUpdateCutout,
 }) {
   return (
     <aside className="sidebar sidebar--right" aria-label="Information">
@@ -19,6 +28,20 @@ export default function RightSidebar({
         <h2 className="sidebar__title">Information</h2>
       </div>
       <div className="sidebar__content">
+        <section className="sidebar__section">
+          <h3 className="sidebar__section-title">Cutout</h3>
+          <CutoutUpdateControls
+            hasModel={hasModel}
+            autoCutoutUpdate={autoCutoutUpdate}
+            onAutoCutoutUpdateChange={onAutoCutoutUpdateChange}
+            ignoreInternalCavities={ignoreInternalCavities}
+            onIgnoreInternalCavitiesChange={onIgnoreInternalCavitiesChange}
+            cutoutNeedsUpdate={cutoutNeedsUpdate}
+            cutoutRequired={cutoutRequired}
+            cutoutGenerating={cutoutGenerating}
+            onUpdateCutout={onUpdateCutout}
+          />
+        </section>
         <section className="sidebar__section">
           <h3 className="sidebar__section-title">Model</h3>
           <ModelDimensions dimensionsNumeric={dimensionsNumeric} />

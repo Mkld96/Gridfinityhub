@@ -1,0 +1,44 @@
+.cutout-update-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.cutout-update-controls__toggle {
+  margin-top: 0;
+}
+
+.cutout-update-controls__button {
+  margin-top: 2px;
+}
+
+.cutout-update-controls__status {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  min-height: 1.35em;
+}
+
+.cutout-update-controls__helper {
+  margin: 0;
+  flex: 1 1 auto;
+}
+
+.cutout-update-controls__spinner {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-top: 1px;
+  flex-shrink: 0;
+  border: 1.5px solid rgba(148, 163, 184, 0.35);
+  border-top-color: rgba(59, 130, 246, 0.9);
+  border-radius: 50%;
+  animation: cutout-update-controls-spin 0.75s linear infinite;
+}
+
+@keyframes cutout-update-controls-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}

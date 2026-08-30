@@ -139,6 +139,8 @@ function App() {
   )
   const [cameraFitRevision, setCameraFitRevision] = useState(0)
   const [accurateBackgroundModel, setAccurateBackgroundModel] = useState(true)
+  const [autoCutoutUpdate, setAutoCutoutUpdate] = useState(true)
+  const [ignoreInternalCavities, setIgnoreInternalCavities] = useState(false)
   const [showInstantCutouts, setShowInstantCutouts] = useState(true)
   const [instantPreviewStatusByObjectId, setInstantPreviewStatusByObjectId] = useState({})
   const [autoGridSizeEnabled, setAutoGridSizeEnabled] = useState(true)
@@ -567,6 +569,8 @@ function App() {
   const {
     geometryMode,
     isCutoutStale,
+    cutoutNeedsUpdate,
+    cutoutRequired,
     cutoutStatusMessage,
     cutoutError,
     booleanCutoutRenderGeometry,
@@ -591,6 +595,7 @@ function App() {
     handleExportStl,
     setRegenDebounceKind,
     completeUploadInitialization,
+    requestManualCutoutUpdate,
   } = useCutoutRegeneration({
     cutoutObjects,
     gridfinitySettings,
@@ -603,6 +608,8 @@ function App() {
     isInitializingUploadRef,
     uploadBooleanReadinessRef,
     accurateBackgroundModel,
+    autoCutoutUpdate,
+    ignoreInternalCavities,
     historyCutoutSyncRef,
     centerModelRegenerationRef,
     pendingCenterOperationRef,
@@ -733,6 +740,8 @@ function App() {
     snapAlignmentEnabled,
     moveSelectionTogether,
     accurateBackgroundModel,
+    autoCutoutUpdate,
+    ignoreInternalCavities,
     isInitializingUploadRef,
     uploadBooleanReadinessRef,
     projectNameRef,
@@ -744,6 +753,8 @@ function App() {
     setSnapAlignmentEnabled,
     setMoveSelectionTogether,
     setAccurateBackgroundModel,
+    setAutoCutoutUpdate,
+    setIgnoreInternalCavities,
     setCameraFitRevision,
     releaseOwnedObjectResources,
     onProjectRestored: () => historyActionsRef.current.clearHistory(),
@@ -824,11 +835,13 @@ function App() {
   }, [projectHistory])
 
   const cutoutStatusTone =
-    geometryMode === GeometryMode.ERROR
+    cutoutError?.primary
       ? 'error'
-      : geometryMode === GeometryMode.EXACT_READY && !isCutoutStale
-        ? 'success'
-        : 'info'
+      : geometryMode === GeometryMode.ERROR
+        ? 'error'
+        : geometryMode === GeometryMode.EXACT_READY && !isCutoutStale
+          ? 'success'
+          : 'info'
 
   const exactCutterRefreshKey = useMemo(
     () => `${geometryMode}:${enabledObjectCount}`,
@@ -1881,6 +1894,7 @@ function App() {
           instantPreviewStatusByObjectId={instantPreviewStatusByObjectId}
           exactCutterRefreshKey={exactCutterRefreshKey}
           isCutoutStale={isCutoutStale}
+          cutoutRequired={cutoutRequired}
           geometryMode={geometryMode}
           cutoutStatusMessage={cutoutStatusMessage}
           cutoutStatusTone={cutoutStatusTone}
@@ -1890,10 +1904,18 @@ function App() {
           hasModel={hasModel}
           dimensionsNumeric={combinedDimensionsNumeric}
           gridfinityRecommendation={combinedRecommendation}
-          statusMessage={statusMessage}
-          statusTone={statusTone}
+          statusMessage={cutoutError?.primary ? cutoutStatusMessage : statusMessage}
+          statusTone={cutoutError?.primary ? cutoutStatusTone : statusTone}
           projectDirty={projectDirty}
           multiModelEditing={enabledObjectCount >= 2}
+          autoCutoutUpdate={autoCutoutUpdate}
+          onAutoCutoutUpdateChange={setAutoCutoutUpdate}
+          ignoreInternalCavities={ignoreInternalCavities}
+          onIgnoreInternalCavitiesChange={setIgnoreInternalCavities}
+          cutoutNeedsUpdate={cutoutNeedsUpdate}
+          cutoutRequired={cutoutRequired}
+          cutoutGenerating={geometryMode === GeometryMode.GENERATING_EXACT}
+          onUpdateCutout={requestManualCutoutUpdate}
         />
       </div>
     </div>

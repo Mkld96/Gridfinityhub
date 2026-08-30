@@ -96,6 +96,8 @@ export async function prepareProjectRestore(text, { onProgress } = {}) {
     snapAlignmentEnabled: parsed.uiState?.snapAlignmentEnabled !== false,
     moveSelectionTogether: parsed.uiState?.moveSelectionTogether === true,
     accurateBackgroundModel: parsed.uiState?.accurateBackgroundModel !== false,
+    autoCutoutUpdate: parsed.uiState?.autoCutoutUpdate !== false,
+    ignoreInternalCavities: parsed.uiState?.ignoreInternalCavities === true,
     selectedObjectId: selection.selectedObjectId,
     selectedObjectIds: selection.selectedObjectIds,
     projectName: parsed.projectName,

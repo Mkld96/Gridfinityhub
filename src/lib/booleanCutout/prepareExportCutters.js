@@ -1,4 +1,5 @@
 import { getObjectRotation } from '../cutoutObjects/cutoutObjectState.js'
+import { getSourceGeometryForAsset } from '../project/sourceGeometryCache.js'
 import { buildCutterTriangleMesh } from './buildCutterTriangleMesh.js'
 
 export function countSourceGeometryTriangles(geometry) {
@@ -34,6 +35,7 @@ export async function prepareExportCutters({
   binPreviewBase,
   onCutterProgress,
   onCutterPrepared,
+  ignoreInternalCavities = false,
 }) {
   const cutters = []
   const total = cutoutObjects?.length ?? 0
@@ -73,6 +75,8 @@ export async function prepareExportCutters({
     }
 
     try {
+      const source = getSourceGeometryForAsset(object.assetId)
+      const fileSizeBytes = source?.arrayBuffer?.byteLength ?? null
       const cutter = buildCutterTriangleMesh(
         object.geometry,
         rotation,
@@ -83,6 +87,8 @@ export async function prepareExportCutters({
           viewRevision: object.viewRevision,
           scale: object.scale,
           objectName: object.name,
+          ignoreInternalCavities,
+          fileSizeBytes,
         },
       )
       const preparedTriangleCount = countPreparedCutterTriangles(cutter)

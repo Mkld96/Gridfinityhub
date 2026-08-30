@@ -4,6 +4,8 @@ import {
   computeBlankBoundsFromBlock,
   computeCutoutOverlapSummary,
   computeTriangleMeshBounds,
+  isCutoutRequiredFromJobInput,
+  isCutoutRequiredFromOverlapSummary,
 } from './cutoutOverlapSummary.js'
 
 describe('cutoutOverlapSummary', () => {
@@ -61,5 +63,35 @@ describe('cutoutOverlapSummary', () => {
     assert.equal(summary.intersectionVolume, 0)
     assert.deepEqual(summary.blankBounds, blankBounds)
     assert.deepEqual(summary.cutterBounds, cutterBounds)
+  })
+
+  it('derives cutoutRequired from overlap summary', () => {
+    assert.equal(
+      isCutoutRequiredFromOverlapSummary({
+        boundsOverlap: true,
+        intersectionVolume: 12,
+      }),
+      true,
+    )
+    assert.equal(
+      isCutoutRequiredFromOverlapSummary({
+        boundsOverlap: false,
+        intersectionVolume: 0,
+      }),
+      false,
+    )
+    assert.equal(
+      isCutoutRequiredFromJobInput({
+        block: {
+          widthMm: 84,
+          depthMm: 42,
+          baseHeightMm: 5,
+          wallHeightMm: 20,
+          lipHeightMm: 3,
+        },
+        cutters: [{ vertProperties: new Float32Array([-5, 40, -5, 5, 50, 5]) }],
+      }),
+      false,
+    )
   })
 })

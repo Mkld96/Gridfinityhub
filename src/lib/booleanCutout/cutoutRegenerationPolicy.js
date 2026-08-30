@@ -30,6 +30,20 @@ export function isHistoryExactScheduleTrigger(trigger) {
   return trigger === 'history-undo' || trigger === 'history-redo'
 }
 
+export function isManualExactScheduleTrigger(trigger) {
+  return trigger === 'manual-update'
+}
+
+/**
+ * When auto cutout update is disabled, only explicit manual schedules may run.
+ */
+export function shouldAllowAutomaticExactSchedule(autoCutoutUpdate, trigger) {
+  if (autoCutoutUpdate !== false) {
+    return true
+  }
+  return isManualExactScheduleTrigger(trigger)
+}
+
 /**
  * Shared same-fingerprint dedupe for all exact schedule/start paths.
  * Returns a skip reason string, or null when the schedule may proceed.
@@ -47,9 +61,17 @@ export function resolveExactScheduleSkipReason({
   enabledObjectCount = 0,
   accurateBackgroundModel = true,
   editorInteracting = false,
+  cutoutRequired = true,
 }) {
   if (!fingerprint) {
     return 'missing-fingerprint'
+  }
+
+  if (
+    cutoutRequired === false &&
+    trigger !== 'export-immediate'
+  ) {
+    return 'no-cutout-required'
   }
 
   if (isInitializingUpload) {
@@ -131,13 +153,16 @@ export function resolveEditorSceneVisibility({
   hasExactCutoutGeometry,
   exportInFlight,
   isExactAuthoritative = true,
+  cutoutRequired = true,
 }) {
-  const showExactCutout = shouldShowExactCutoutMesh({
-    enabledObjectCount,
-    hasExactCutoutGeometry,
-    exportInFlight,
-    isExactAuthoritative,
-  })
+  const showExactCutout =
+    cutoutRequired &&
+    shouldShowExactCutoutMesh({
+      enabledObjectCount,
+      hasExactCutoutGeometry,
+      exportInFlight,
+      isExactAuthoritative,
+    })
 
   const showEditorBlank =
     hasCutoutObjects && (enabledObjectCount >= 2 || !showExactCutout)
